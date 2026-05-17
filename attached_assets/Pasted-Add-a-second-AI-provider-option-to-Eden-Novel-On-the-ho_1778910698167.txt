@@ -1,0 +1,55 @@
+Add a second AI provider option to Eden Novel. On the home screen, before entering the app, show two buttons: "Use HuggingFace" and "Use Grok". The selected provider is saved to localStorage as "ai_provider".
+GROK SETUP:
+Add to .env file:
+VITE_GROK_API_KEY=your_grok_api_key_here
+In modelService.js, add Grok support alongside the existing HuggingFace code:
+javascriptconst GROK_BASE_URL = 'https://api.x.ai/v1';
+const GROK_MODEL = 'grok-4-1-fast';
+const GROK_API_KEY = import.meta.env.VITE_GROK_API_KEY;
+When provider is "grok", all API calls go to api.x.ai/v1/chat/completions using Bearer VITE_GROK_API_KEY and model "grok-4-1-fast". Same streaming logic, same request body format — only the URL, auth header, and model name change.
+ANTI-HALLUCINATION — FULL CONTEXT INJECTION:
+When provider is "grok", inject ALL of the following into every scene generation prompt because Grok supports 131K tokens:
+
+ALL chapter summaries (not just last 5, send every single one)
+ALL characters with their complete metadata from IndexedDB
+ALL established locations from world state
+ALL relationship values
+ALL world events
+ALL active skills and progression data
+Complete world state JSON
+Last 20 scenes (not just last 5)
+
+Build a function called buildFullGrokContext(novelId) that queries IndexedDB and assembles everything into one large context string, then prepends it to every user prompt sent to Grok.
+PROVIDER SELECTOR SCREEN:
+Show this before HFTokenScreen or NovelSelectionScreen on first launch:
+
+Dark background, Eden Novel logo at top
+"Choose your AI Provider" title
+Two large cards side by side:
+Card 1: HuggingFace
+
+HF logo or icon
+"Free tier available"
+"Many models to choose from"
+"Bring your own HF token"
+Button: "Use HuggingFace"
+
+Card 2: Grok
+
+xAI/Grok icon
+"131K token context"
+"Best for long stories"
+"Lowest hallucination"
+"Uses VITE_GROK_API_KEY from .env"
+Button: "Use Grok"
+
+
+Selected provider saved to localStorage key "ai_provider"
+If provider already saved, skip this screen and go directly to app
+Settings screen must have a "Switch AI Provider" button that clears "ai_provider" and returns to this screen
+
+ROUTING:
+If ai_provider = "huggingface" → existing HFTokenScreen flow
+If ai_provider = "grok" → skip token screen entirely, go straight to NovelSelectionScreen (key is already in .env)
+If ai_provider not set → show provider selector screen
+Do not break any existing HuggingFace code. Both providers must work. Implement everything now without asking questions.

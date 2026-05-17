@@ -1,0 +1,99 @@
+Do not trust any previous audit reports. Do not mark anything as passing without opening the actual file and reading the actual content. I want you to prove each item is real by showing me the exact code that satisfies it. Go through every item below, open the file, find the relevant code, and paste the exact lines as proof. If you cannot find the code, it does not exist and you must implement it now.
+
+---
+
+PROVE ITEM 1 — scene_awareness_engine.ts
+
+Open artifacts/eden-novel/src/presets/scene_awareness_engine.ts and paste:
+- The exact line or heading that states the 3-scene lock rule
+- The exact line that says the AI is forbidden from generating 4 or more consecutive scenes in the same location
+- The exact lines listing genre-specific scene-exit choice examples for at least school, isekai, zombie, and horror
+- The exact lines defining the who-are-you choice trigger conditions
+- The exact lines of the narrator self-audit checklist — paste all checklist items
+
+If any of these cannot be found and pasted, that section is missing and must be written now.
+
+---
+
+PROVE ITEM 2 — presetManager.ts STACK ORDER
+
+Open artifacts/eden-novel/src/services/presetManager.ts and paste the exact array or sequence of preset keys used to build the main story generation system prompt. Show me every key in the order they appear. Confirm scene_awareness_engine appears after messenger_bubble_ui and before the genre preset. Paste the actual lines, not a summary.
+
+---
+
+PROVE ITEM 3 — character_introduction_protocol.ts
+
+Open artifacts/eden-novel/src/presets/character_introduction_protocol.ts and paste:
+- The exact lines stating physical description must come before the name
+- The exact lines defining the stranger protocol for reborn and isekai MCs
+- The exact lines stating a character cannot stand silently in the background for more than three exchanges without being acknowledged
+
+Paste the actual text. Do not summarize.
+
+---
+
+PROVE ITEM 4 — base_narrator.ts CHOICE AND NARRATIVE RULES
+
+Open artifacts/eden-novel/src/presets/base_narrator.ts and paste:
+- The exact rule that forbids repeating the same choice set from the previous scene
+- The exact rule that forbids the generic triad of attack, talk, and wait
+- The exact rule that requires at least one choice to advance the story in time or space
+- The exact rule requiring scenes to open with a sensory detail
+- The exact rule requiring scenes to end on a beat
+- The exact rule requiring MC inner monologue at least once per scene using italic tags
+
+Paste the actual lines from the file. Do not summarize.
+
+---
+
+PROVE ITEM 5 — db.ts WORLD STATE FIELDS
+
+Open artifacts/eden-novel/src/database/db.ts and paste:
+- The exact TypeScript interface or type block for WorldStateData showing all four fields: sceneCountAtLocation, timeOfDay, tensionLevel, and mcIsReborn with their types
+- The exact defaultWorldState object showing default values for all four fields
+
+Paste the actual code block. Do not summarize.
+
+---
+
+PROVE ITEM 6 — worldStateService.ts FUNCTION SIGNATURE AND RETURN
+
+Open artifacts/eden-novel/src/services/worldStateService.ts and paste the entire incrementSceneCountAtLocation function from the opening line to the closing brace. Show me the return type, the logic that resets to 1 on location change, the logic that increments on same location, and the return statement that returns the new number value.
+
+---
+
+PROVE ITEM 7 — orchestrationService.ts THREE CHECKS
+
+Open artifacts/eden-novel/src/services/orchestrationService.ts and paste:
+
+Proof A: The exact lines where incrementSceneCountAtLocation is called, showing what arguments are passed to it.
+
+Proof B: The exact SCENE AWARENESS CONTEXT block that is injected into the user prompt. Paste the full block including every field: current location, time of day, scene count at location, characters present, MC knowledge state, unintroduced characters, and tension level.
+
+Proof C: The exact array or stack call showing scene_awareness_engine is included in the preset keys passed to presetManager for story generation.
+
+---
+
+PROVE ITEM 8 — GenrePickerScreen.tsx OR novelDB.ts MCISREBORN DETECTION
+
+Find wherever the mcIsReborn detection logic lives — it may be in GenrePickerScreen.tsx, novelService.ts, or novelDB.ts — and paste:
+- The exact code that sets mcIsReborn to true when the genre is isekai
+- The exact regex or keyword check that detects reborn-related words in the story seed
+- Confirm the full keyword list includes: reborn, transmigrated, another world, isekai, past life, died and, second life, woke up in, transported to
+- The exact code that saves mcIsReborn to the world_state record for the novel
+
+---
+
+PROVE ITEM 9 — has_introduced_self FIELD AND LIFECYCLE
+
+Open artifacts/eden-novel/src/database/db.ts and paste the characters table definition showing has_introduced_self with its type and default.
+
+Open artifacts/eden-novel/src/database/characterDB.ts and paste the createCharacter function showing has_introduced_self being set to false for non-protagonist characters.
+
+Open artifacts/eden-novel/src/services/orchestrationService.ts and paste the section where /new_char:/ tags are processed, showing where markCharacterIntroduced or an equivalent function is called to flip has_introduced_self to true.
+
+---
+
+AFTER PASTING ALL PROOFS
+
+Review everything you pasted. For any item where you could not find the actual code and paste it, that item was not actually implemented regardless of what any previous audit said. Implement every missing item now, then run pnpm typecheck from the root and confirm zero errors before finishing.

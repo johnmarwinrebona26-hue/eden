@@ -1,0 +1,2216 @@
+==================================================
+EDEN NOVEL — COMPLETE BUILD PROMPT
+VERSION 4.0 — HUGGINGFACE INFERENCE API + MULTI-MODEL
+==================================================
+
+You are Cursor AI, an expert software engineer.
+Read this entire prompt from top to bottom before writing a single line of code.
+Do not skip any section. Do not summarize. Do not make assumptions.
+Execute every instruction exactly as described.
+If a file is listed, create it. If a folder is listed, create it.
+If a system is described, implement it fully with working code.
+Do not stop after scaffolding.
+Do not leave empty stub functions in any logic file.
+The only acceptable placeholder content is inside .preset text files.
+After all code is written, run flutter pub get and fix all errors.
+After everything is built, count all .preset files — must exceed 265.
+
+==================================================
+WHAT THIS APP IS
+==================================================
+
+Build a Flutter Android application called "Eden Novel."
+
+Eden Novel is an AI-powered messenger-style narrative engine that creates
+living, evolving stories through multi-character dialogue, cinematic scenes,
+dynamic world states, and AI-generated progression systems.
+
+The app calls the HuggingFace Inference Router API for all AI generation.
+The user provides their own HuggingFace API token (free at huggingface.co).
+The user selects which model they want from all models available on their
+HuggingFace account and the HF Inference Router.
+All story data is stored locally in SQLite on the device.
+No story data is ever sent to any external storage — only inference calls.
+
+Core features this app must have:
+- Messenger-style multi-character dialogue with portrait bubbles
+- 20 fully defined genre packs with dynamic world systems per genre
+- Persistent character identity, portrait mapping, and metadata expansion
+- Universal leveling system, skill trees, stat allocation across all 20 genres
+- AI-generated skills, abilities, and progression paths at runtime
+- Cinematic Pilot Mode where AI auto-plays the story narratively
+- Ask Eden embedded narrative assistant
+- Multi-novel management with isolated story universes
+- Timeline branching and chapter replay system
+- HuggingFace Inference API integration with multi-model selection
+- HF token setup screen with connection testing
+- Model picker that fetches real available models from HF
+- Structured narrative markup protocol with full tag parser
+- Preset-driven orchestration engine (265+ modular .preset files)
+- SQLite as sole persistent database (all tables defined below)
+- Validation layer that catches AI hallucinations before saving to DB
+- World state system that prevents genre contamination
+
+==================================================
+AI INFERENCE — HUGGINGFACE INFERENCE ROUTER
+==================================================
+
+The app uses the HuggingFace Inference Router as its AI backend.
+This is an OpenAI-compatible REST API hosted by HuggingFace.
+
+BASE URL:
+  https://router.huggingface.co/v1
+
+AUTHENTICATION:
+  Every request includes header:
+  Authorization: Bearer {hf_token}
+  Where hf_token is the user's personal HuggingFace API token.
+  Token starts with "hf_" and is obtained free at:
+  https://huggingface.co/settings/tokens
+
+ENDPOINTS USED:
+
+  GET /v1/models
+    Returns list of all models available to this token.
+    Used to populate the model selection screen.
+    Called on first launch and from settings.
+
+  POST /v1/chat/completions
+    Main inference endpoint.
+    Used for ALL story generation, skill generation, chapter generation,
+    pilot mode decisions, Ask Eden responses.
+    Request body:
+    {
+      "model": "{selected_model_id}",
+      "messages": [
+        {"role": "system", "content": "{stacked_preset_instructions}"},
+        {"role": "user", "content": "{scene_context_and_memories}"}
+      ],
+      "max_tokens": 512,
+      "temperature": 0.7,
+      "top_p": 0.9,
+      "stream": true
+    }
+
+STREAMING:
+  All story generation uses streaming (stream: true).
+  Tokens appear in the UI word by word as they are received.
+  The app reads the SSE stream line by line.
+  Lines starting with "data: " contain JSON delta objects.
+  Extract delta.choices[0].delta.content from each chunk.
+  Stop when [DONE] is received.
+
+NON-STREAMING (for internal generation only):
+  Skill generation, chapter title generation, pilot decisions use stream: false.
+  Simpler, full response at once.
+
+PYTHON EQUIVALENT (for reference — implement the Dart version):
+  import os
+  from huggingface_hub import InferenceClient
+  client = InferenceClient(api_key=os.environ["HF_TOKEN"])
+  completion = client.chat.completions.create(
+      model="meta-llama/Llama-3.3-70B-Instruct",
+      messages=[{"role": "user", "content": "Write a story scene."}],
+  )
+  print(completion.choices[0].message.content)
+
+DART EQUIVALENT (what the app actually uses):
+  See ModelService implementation below.
+
+ERROR HANDLING:
+  401 → Invalid token. Show error and redirect to token setup screen.
+  429 → Rate limit hit. Show "Rate limit reached. Wait a moment." with retry.
+  500 → Server error. Show "HF server error. Try again." with retry.
+  Network timeout → Show "Connection timed out." with retry.
+  All errors must show user-friendly messages. Never crash.
+
+==================================================
+RECOMMENDED MODELS (HARDCODED LIST IN APP)
+==================================================
+
+The app includes a hardcoded list of recommended models
+shown at the top of the model selection screen.
+Below them, the full list from /v1/models is shown.
+
+const List<Map<String, String>> recommendedModels = [
+  {
+    'id': 'meta-llama/Llama-3.3-70B-Instruct',
+    'label': 'Llama 3.3 70B — Best Quality',
+    'description': 'Excellent for long stories and complex narratives',
+    'speed': 'Medium (8-15 sec/scene)',
+    'quality': 'Excellent',
+    'provider': 'Together.ai via HF',
+  },
+  {
+    'id': 'meta-llama/Llama-3.1-8B-Instruct',
+    'label': 'Llama 3.1 8B — Fast',
+    'description': 'Good quality with faster response times',
+    'speed': 'Fast (3-8 sec/scene)',
+    'quality': 'Good',
+    'provider': 'HF Inference',
+  },
+  {
+    'id': 'google/gemma-3-27b-it',
+    'label': 'Gemma 3 27B — Google',
+    'description': 'Strong narrative coherence and dialogue quality',
+    'speed': 'Medium (6-12 sec/scene)',
+    'quality': 'Very Good',
+    'provider': 'HF Inference',
+  },
+  {
+    'id': 'google/gemma-4-31B-it:together',
+    'label': 'Gemma 4 31B — Google (Together)',
+    'description': 'Latest Gemma model with excellent instruction following',
+    'speed': 'Medium (8-15 sec/scene)',
+    'quality': 'Excellent',
+    'provider': 'Together.ai via HF',
+  },
+  {
+    'id': 'Qwen/Qwen2.5-72B-Instruct',
+    'label': 'Qwen 2.5 72B — Best for Asian Stories',
+    'description': 'Excellent for cultivation, isekai, and school genres',
+    'speed': 'Medium (8-15 sec/scene)',
+    'quality': 'Excellent',
+    'provider': 'Together.ai via HF',
+  },
+  {
+    'id': 'deepseek-ai/DeepSeek-V3-0324:together',
+    'label': 'DeepSeek V3 — Best for Long Stories',
+    'description': 'Exceptional coherence across very long narratives',
+    'speed': 'Medium (8-15 sec/scene)',
+    'quality': 'Excellent',
+    'provider': 'Together.ai via HF',
+  },
+  {
+    'id': 'mistralai/Mistral-7B-Instruct-v0.3',
+    'label': 'Mistral 7B — Lightweight',
+    'description': 'Fast and efficient for quick story generation',
+    'speed': 'Very Fast (2-5 sec/scene)',
+    'quality': 'Good',
+    'provider': 'HF Inference',
+  },
+  {
+    'id': 'mistralai/Mixtral-8x7B-Instruct-v0.1',
+    'label': 'Mixtral 8x7B — Balanced',
+    'description': 'Good balance of speed and quality',
+    'speed': 'Fast (4-8 sec/scene)',
+    'quality': 'Very Good',
+    'provider': 'HF Inference',
+  },
+];
+
+==================================================
+COMPLETE MODEL SERVICE — DART IMPLEMENTATION
+==================================================
+
+FILE: lib/services/model_service.dart
+
+Implement this class exactly:
+
+class ModelService extends ChangeNotifier {
+  static const String _baseUrl = 'https://router.huggingface.co/v1';
+
+  String _hfToken = '';
+  String _selectedModel = '';
+  bool _isConnected = false;
+  String _connectionError = '';
+  List<Map<String, dynamic>> _availableModels = [];
+  late http.Client _httpClient;
+
+  String get hfToken => _hfToken;
+  String get selectedModel => _selectedModel;
+  bool get isConnected => _isConnected;
+  String get connectionError => _connectionError;
+  List<Map<String, dynamic>> get availableModels => _availableModels;
+
+  ModelService() {
+    _httpClient = http.Client();
+  }
+
+  Future<void> initialize() async {
+    final prefs = await SharedPreferences.getInstance();
+    _hfToken = prefs.getString('hf_token') ?? '';
+    _selectedModel = prefs.getString('selected_model') ?? '';
+    if (_hfToken.isNotEmpty) {
+      await testConnection();
+    }
+  }
+
+  Future<void> saveToken(String token) async {
+    _hfToken = token.trim();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('hf_token', _hfToken);
+    notifyListeners();
+  }
+
+  Future<void> selectModel(String modelId) async {
+    _selectedModel = modelId;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('selected_model', modelId);
+    notifyListeners();
+  }
+
+  Future<bool> testConnection() async {
+    if (_hfToken.isEmpty) {
+      _connectionError = 'No HuggingFace token set.';
+      _isConnected = false;
+      notifyListeners();
+      return false;
+    }
+    try {
+      final response = await _httpClient
+          .get(
+            Uri.parse('$_baseUrl/models'),
+            headers: {
+              'Authorization': 'Bearer $_hfToken',
+              'Content-Type': 'application/json',
+            },
+          )
+          .timeout(const Duration(seconds: 10));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        _availableModels =
+            List<Map<String, dynamic>>.from(data['data'] ?? []);
+        _isConnected = true;
+        _connectionError = '';
+        notifyListeners();
+        return true;
+      } else if (response.statusCode == 401) {
+        _connectionError =
+            'Invalid token. Check your HuggingFace token.';
+        _isConnected = false;
+        notifyListeners();
+        return false;
+      } else {
+        _connectionError =
+            'Connection failed: HTTP ${response.statusCode}';
+        _isConnected = false;
+        notifyListeners();
+        return false;
+      }
+    } catch (e) {
+      _connectionError = 'Cannot reach HuggingFace: $e';
+      _isConnected = false;
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchAvailableModels() async {
+    if (_hfToken.isEmpty) return [];
+    try {
+      final response = await _httpClient
+          .get(
+            Uri.parse('$_baseUrl/models'),
+            headers: {'Authorization': 'Bearer $_hfToken'},
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        _availableModels =
+            List<Map<String, dynamic>>.from(data['data'] ?? []);
+        notifyListeners();
+        return _availableModels;
+      }
+    } catch (e) {
+      print('fetchAvailableModels error: $e');
+    }
+    return [];
+  }
+
+  // Main streaming generation — used for all story scenes
+  Stream<String> generateStream(
+    String systemPrompt,
+    String userPrompt, {
+    int maxTokens = 600,
+    double temperature = 0.7,
+  }) async* {
+    _assertReady();
+    final request =
+        http.Request('POST', Uri.parse('$_baseUrl/chat/completions'));
+    request.headers.addAll({
+      'Authorization': 'Bearer $_hfToken',
+      'Content-Type': 'application/json',
+    });
+    request.body = jsonEncode({
+      'model': _selectedModel,
+      'messages': [
+        {'role': 'system', 'content': systemPrompt},
+        {'role': 'user', 'content': userPrompt},
+      ],
+      'max_tokens': maxTokens,
+      'temperature': temperature,
+      'top_p': 0.9,
+      'stream': true,
+    });
+
+    final response = await _httpClient
+        .send(request)
+        .timeout(const Duration(minutes: 3));
+
+    if (response.statusCode == 200) {
+      await for (final line in response.stream
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())) {
+        if (line.startsWith('data: ')) {
+          final jsonStr = line.substring(6).trim();
+          if (jsonStr.isEmpty || jsonStr == '[DONE]') continue;
+          try {
+            final data = jsonDecode(jsonStr);
+            final content =
+                data['choices'][0]['delta']['content'] as String?;
+            if (content != null && content.isNotEmpty) yield content;
+          } catch (_) {}
+        }
+      }
+    } else if (response.statusCode == 401) {
+      throw Exception('Invalid HuggingFace token. Update in Settings.');
+    } else if (response.statusCode == 429) {
+      throw Exception('Rate limit reached. Wait a moment and retry.');
+    } else {
+      throw Exception(
+          'HF API error: ${response.statusCode}');
+    }
+  }
+
+  // Non-streaming — for skills, chapter titles, pilot decisions
+  Future<String> generateText(
+    String systemPrompt,
+    String userPrompt, {
+    int maxTokens = 400,
+    double temperature = 0.7,
+  }) async {
+    _assertReady();
+    final response = await _httpClient
+        .post(
+          Uri.parse('$_baseUrl/chat/completions'),
+          headers: {
+            'Authorization': 'Bearer $_hfToken',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({
+            'model': _selectedModel,
+            'messages': [
+              {'role': 'system', 'content': systemPrompt},
+              {'role': 'user', 'content': userPrompt},
+            ],
+            'max_tokens': maxTokens,
+            'temperature': temperature,
+            'stream': false,
+          }),
+        )
+        .timeout(const Duration(minutes: 2));
+
+    if (response.statusCode == 200) {
+      final data = jsonDecode(response.body);
+      return data['choices'][0]['message']['content'] ?? '';
+    } else if (response.statusCode == 401) {
+      throw Exception('Invalid HuggingFace token.');
+    } else if (response.statusCode == 429) {
+      throw Exception('Rate limit. Please wait.');
+    }
+    throw Exception('HF error: ${response.statusCode}\n${response.body}');
+  }
+
+  void _assertReady() {
+    if (_hfToken.isEmpty) throw Exception('No HF token set.');
+    if (_selectedModel.isEmpty) throw Exception('No model selected.');
+  }
+
+  @override
+  void dispose() {
+    _httpClient.close();
+    super.dispose();
+  }
+}
+
+==================================================
+HF TOKEN SETUP SCREEN
+==================================================
+
+FILE: lib/screens/setup/hf_token_screen.dart
+
+This is the first screen shown if no token is saved or connection fails.
+It is fullscreen, not dismissable.
+
+LAYOUT TOP TO BOTTOM:
+  - Dark background (#0a0a1a)
+  - Eden Novel logo (icon: auto_stories, size 80, color blue)
+  - "Eden Novel" title (white, 32px, bold)
+  - "AI Narrative Engine" subtitle (gray)
+  - 40px gap
+  - Token input field:
+      - obscureText: true
+      - hint: 'Paste HuggingFace token (hf_xxxxx...)'
+      - prefix icon: key icon, blue
+      - dark container with rounded border
+  - 8px gap
+  - Small text: "Get your free token at huggingface.co/settings/tokens"
+  - 24px gap
+  - "Test & Connect" button (full width, blue, bold)
+  - Status message area:
+      - Green container if success
+      - Red container if error
+      - Shows specific error message (invalid token, no internet, etc.)
+  - 24px gap
+  - ExpansionTile: "How to get a free HF token?"
+    Expanded content:
+      "1. Go to huggingface.co
+       2. Create a free account (no credit card needed)
+       3. Click your avatar → Settings → Access Tokens
+       4. New Token → Name it anything → Read access
+       5. Copy token (starts with hf_)
+       6. Paste it above
+       7. Tap Test & Connect"
+  - ExpansionTile: "What does this cost?"
+    Expanded content:
+      "Free tier: generous daily limit
+       Paid: ~$0.30 per complete 100-chapter story
+       No subscription. Pay only per token used.
+       Llama 3.3 70B: $0.00088 per 1K tokens
+       Gemma 3 27B: similar pricing
+       Light use is effectively free."
+
+ON TAP "Test & Connect":
+  1. Validate token field is not empty
+  2. Call modelService.saveToken(tokenController.text)
+  3. Call modelService.testConnection()
+  4. Show loading spinner during test
+  5. On success: show green status, wait 1.5s, navigate to model selection screen
+  6. On failure: show red status with specific error from modelService.connectionError
+
+==================================================
+MODEL SELECTION SCREEN
+==================================================
+
+FILE: lib/screens/setup/model_selection_screen.dart
+
+Shown after token is verified, before entering the main app.
+Also accessible from Settings → "Change Model".
+
+LAYOUT:
+  - AppBar: "Select AI Model"
+  - Refresh button in app bar (re-fetches /v1/models)
+  - Section header: "Recommended Models" (bold)
+  - Horizontal scrollable list of recommended model cards
+    Each card:
+      - Model label (bold)
+      - Provider tag (small chip: "Together.ai via HF" or "HF Inference")
+      - Speed label
+      - Quality label
+      - Selected indicator (blue checkmark or highlighted border)
+  - Section header: "All Available Models"
+  - Scrollable list of all models returned from /v1/models
+    Each item:
+      - Model ID text
+      - Tap to select
+  - Bottom bar: "Use [selected model]" button (blue, full width)
+
+ON MODEL SELECT:
+  - Highlight selected model
+  - Enable confirm button
+  
+ON CONFIRM:
+  - Call modelService.selectModel(selectedModelId)
+  - Navigate to NovelSelectionScreen (main app)
+
+EMPTY STATE (if /v1/models returns empty):
+  - Show recommended models list only
+  - Message: "Could not fetch model list. Using recommendations."
+
+==================================================
+APP STARTUP FLOW — MAIN.DART
+==================================================
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // Initialize services
+  final modelService = ModelService();
+  await modelService.initialize();
+
+  // Initialize database
+  final dbHelper = DatabaseHelper();
+  await dbHelper.initDatabase();
+
+  // Load all presets
+  final presetManager = PresetManager();
+  await presetManager.loadAllPresets();
+
+  runApp(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider.value(value: modelService),
+        Provider.value(value: dbHelper),
+        Provider.value(value: presetManager),
+        ChangeNotifierProvider(create: (_) => NovelService(dbHelper)),
+        ChangeNotifierProvider(create: (_) => WorldStateService(dbHelper)),
+        ChangeNotifierProvider(create: (_) => ProgressionService(dbHelper)),
+        ChangeNotifierProvider(create: (_) => MemoryService(dbHelper)),
+        ChangeNotifierProvider(create: (_) => ChapterService(dbHelper)),
+        ChangeNotifierProvider(create: (_) => PortraitService(dbHelper)),
+      ],
+      child: const EdenNovelApp(),
+    ),
+  );
+}
+
+STARTUP ROUTING LOGIC (in app.dart or routes.dart):
+
+On launch, check:
+1. If hf_token is empty OR connection fails → go to HFTokenScreen
+2. If selected_model is empty → go to ModelSelectionScreen
+3. If both token and model are set AND connection succeeds → go to NovelSelectionScreen
+
+Show a dark splash screen with the Eden Novel logo while checking.
+
+==================================================
+SETTINGS SCREEN — COMPLETE REQUIREMENTS
+==================================================
+
+FILE: lib/screens/settings/settings_screen.dart
+
+SECTION: AI CONNECTION
+  - "HuggingFace Token" row:
+      Masked token display (hf_xxxxx...xxxxx)
+      Edit button → opens token edit dialog with current token
+  - "Current Model" row:
+      Shows selected model ID
+      "Change" button → navigates to ModelSelectionScreen
+  - "Test Connection" button:
+      Calls modelService.testConnection()
+      Shows green/red result with response time in ms
+  - "Refresh Model List" button:
+      Re-fetches /v1/models and updates available models
+  - Connection status chip (green = connected, red = disconnected)
+
+SECTION: STORY SETTINGS
+  - "Bubble Delay" slider: Slow (600ms) / Normal (300ms) / Fast (100ms)
+  - "Auto-Chapter Every" selector: 5 / 10 / 15 / 20 scenes
+  - "Pilot Mode Sensitivity" selector:
+      Sensitive (pauses on any major event)
+      Normal (pauses on death, dilemmas)
+      Relaxed (pauses on character death only)
+  - "Max Tokens Per Scene" slider: 300 / 500 / 700 / 1000
+    (higher = longer scenes, more tokens used, higher cost)
+  - "Temperature" slider: 0.5 to 1.0 (controls AI creativity)
+
+SECTION: APPEARANCE
+  - "Theme" toggle: Dark / Light / AMOLED Black
+  - "Text Size" slider: Small / Medium / Large
+  - "Bubble Style" selector: Rounded / Square / Minimal
+
+SECTION: DATA MANAGEMENT
+  - "Export Story" button → exports current novel as JSON file
+  - "Storage Used" display: "Database: X.X MB"
+  - "Clear Current Story" button (requires confirmation)
+  - "Clear All Data" button (requires typing "DELETE" to confirm)
+
+SECTION: ABOUT
+  - App version: "Eden Novel v1.0.0"
+  - "Troubleshooting" expandable section with checklist
+
+==================================================
+FLUTTER FRAMEWORK — TECHNICAL REQUIREMENTS
+==================================================
+
+Framework: Flutter (Dart)
+Target: Android only (minSdkVersion 26, targetSdkVersion 34)
+State Management: Provider (ChangeNotifier everywhere consistently)
+Navigation: GoRouter with named routes
+Database: sqflite (SQLite)
+Preferences: shared_preferences
+HTTP: http package (for all HF API calls)
+File System: path_provider + dart:io
+Permissions: permission_handler
+Animations: flutter_animate + AnimationController
+JSON: dart:convert
+
+DO NOT use Firebase, Supabase, or any cloud DB.
+DO NOT use any local model inference packages (no flutter_llama, llama_cpp_dart).
+DO NOT call any API other than HuggingFace Inference Router.
+DO NOT hardcode any API keys in code. Token is user-supplied via UI.
+
+PUBSPEC.YAML dependencies:
+  flutter_sdk: latest stable
+  http: ^1.1.0
+  sqflite: ^2.3.0
+  path: ^1.8.3
+  shared_preferences: ^2.2.2
+  path_provider: ^2.1.1
+  permission_handler: ^11.0.1
+  provider: ^6.1.1
+  flutter_animate: ^4.3.0
+  go_router: ^12.1.1
+  shimmer: ^3.0.0
+  uuid: ^4.2.1
+
+All packages must be listed in pubspec.yaml.
+Run flutter pub get after writing pubspec.yaml.
+Fix all dependency version conflicts before proceeding.
+
+==================================================
+ANDROIDMANIFEST.XML — REQUIRED
+==================================================
+
+android/app/src/main/AndroidManifest.xml must include:
+
+<uses-permission android:name="android.permission.INTERNET" />
+<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+<uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+<uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+
+Application tag must include:
+android:requestLegacyExternalStorage="true"
+android:largeHeap="true"
+android:label="Eden Novel"
+
+==================================================
+FULL PROJECT FILE STRUCTURE — CREATE EVERY FILE
+==================================================
+
+eden_novel/
+├── android/app/src/main/AndroidManifest.xml
+├── assets/
+│   ├── genres/
+│   │   ├── zombie/          (subfolders listed below)
+│   │   ├── cultivation/
+│   │   ├── school/
+│   │   ├── cyberpunk/
+│   │   ├── fantasy/
+│   │   ├── mafia/
+│   │   ├── romance/
+│   │   ├── horror/
+│   │   ├── detective/
+│   │   ├── space_scifi/
+│   │   ├── military_war/
+│   │   ├── apocalypse/
+│   │   ├── historical/
+│   │   ├── survival/
+│   │   ├── superpower/
+│   │   ├── isekai/
+│   │   ├── vampire/
+│   │   ├── slice_of_life/
+│   │   ├── thriller/
+│   │   └── crime_noir/
+│   └── ui/
+│       ├── placeholder_male.png
+│       ├── placeholder_female.png
+│       └── placeholder_unknown.png
+├── lib/
+│   ├── main.dart
+│   ├── app.dart
+│   ├── routes.dart
+│   ├── core/
+│   │   ├── constants.dart
+│   │   ├── theme.dart
+│   │   ├── extensions.dart
+│   │   └── utils.dart
+│   ├── database/
+│   │   ├── database_helper.dart
+│   │   └── models/
+│   │       ├── novel_model.dart
+│   │       ├── chapter_model.dart
+│   │       ├── scene_model.dart
+│   │       ├── character_model.dart
+│   │       ├── relationship_model.dart
+│   │       ├── world_state_model.dart
+│   │       ├── progression_model.dart
+│   │       ├── skill_model.dart
+│   │       ├── skill_tree_node_model.dart
+│   │       ├── timeline_model.dart
+│   │       ├── memory_model.dart
+│   │       ├── inventory_model.dart
+│   │       └── preset_registry_model.dart
+│   ├── services/
+│   │   ├── model_service.dart          (HF Inference API)
+│   │   ├── orchestration_service.dart  (main brain)
+│   │   ├── preset_manager.dart         (loads .preset files)
+│   │   ├── portrait_service.dart       (portrait assignment)
+│   │   ├── world_state_service.dart    (world state CRUD)
+│   │   ├── progression_service.dart    (leveling, skills)
+│   │   ├── memory_service.dart         (story memory)
+│   │   ├── chapter_service.dart        (chapter management)
+│   │   ├── novel_service.dart          (novel CRUD)
+│   │   ├── ask_eden_service.dart       (narrative assistant)
+│   │   ├── pilot_service.dart          (autoplay mode)
+│   │   └── validation_service.dart     (output validation)
+│   ├── parsers/
+│   │   ├── narrative_parser.dart
+│   │   ├── tag_parser.dart
+│   │   ├── choice_parser.dart
+│   │   └── metadata_parser.dart
+│   ├── screens/
+│   │   ├── setup/
+│   │   │   ├── hf_token_screen.dart
+│   │   │   └── model_selection_screen.dart
+│   │   ├── home/
+│   │   │   └── novel_selection_screen.dart
+│   │   ├── genre/
+│   │   │   └── genre_picker_screen.dart
+│   │   ├── story/
+│   │   │   ├── story_screen.dart
+│   │   │   ├── story_controller.dart
+│   │   │   └── pilot_toggle_widget.dart
+│   │   ├── characters/
+│   │   │   ├── character_panel.dart
+│   │   │   └── character_detail_card.dart
+│   │   ├── status/
+│   │   │   └── status_panel.dart
+│   │   ├── world/
+│   │   │   └── world_panel.dart
+│   │   ├── inventory/
+│   │   │   └── inventory_panel.dart
+│   │   ├── progression/
+│   │   │   ├── level_up_overlay.dart
+│   │   │   ├── skill_tree_screen.dart
+│   │   │   └── stat_allocation_screen.dart
+│   │   ├── chapters/
+│   │   │   └── chapter_history_screen.dart
+│   │   ├── timeline/
+│   │   │   └── timeline_branch_screen.dart
+│   │   ├── ask_eden/
+│   │   │   └── ask_eden_overlay.dart
+│   │   └── settings/
+│   │       └── settings_screen.dart
+│   └── widgets/
+│       ├── chat/
+│       │   ├── message_bubble.dart
+│       │   ├── typing_indicator.dart
+│       │   ├── narrator_bubble.dart
+│       │   └── character_avatar.dart
+│       ├── choice/
+│       │   ├── choice_button.dart
+│       │   └── custom_action_input.dart
+│       ├── progression/
+│       │   ├── skill_card.dart
+│       │   ├── stat_bar.dart
+│       │   └── rank_badge.dart
+│       └── common/
+│           ├── loading_overlay.dart
+│           ├── genre_badge.dart
+│           ├── connection_status_chip.dart
+│           └── animated_panel.dart
+└── presets/
+    ├── genre/
+    ├── progression/
+    ├── ui/
+    ├── combat/
+    ├── world/
+    ├── character/
+    ├── orchestration/
+    ├── memory/
+    ├── interaction/
+    ├── formatting/
+    ├── ask_eden/
+    ├── relationship/
+    ├── environment/
+    ├── runtime/
+    ├── dialogue/
+    ├── pilot/
+    ├── chapter/
+    ├── timeline/
+    ├── validation/
+    ├── sync/
+    ├── asset/
+    └── status/
+
+==================================================
+GENRE PACKS — 20 GENRES — ALL SUBFOLDERS
+==================================================
+
+For EACH genre create ALL listed subfolders.
+Inside EACH subfolder create README.md:
+"Place portrait images here (PNG, portrait orientation).
+All .png files will be randomly assigned to this character type."
+
+zombie: mc, female, male, enemies, bosses, npcs, soldiers, survivors,
+  elites, companions, villains, faction_leaders, side_characters,
+  scientists, doctors, infected, mutants, raiders, refugees, militia
+
+cultivation: mc, female, male, enemies, bosses, npcs, elites, companions,
+  villains, faction_leaders, side_characters, teachers, spirits, beasts,
+  demons, angels, sect_elders, disciples, merchants, alchemists, array_masters
+
+school: mc, female, male, npcs, companions, villains, side_characters,
+  teachers, classmates, principals, club_members, rivals, bullies,
+  love_interests, staff, parents, transfer_students
+
+cyberpunk: mc, female, male, enemies, bosses, npcs, elites, companions,
+  villains, faction_leaders, side_characters, hackers, officers, robots,
+  corp_agents, netrunners, street_gangs, mercs, scientists
+
+fantasy: mc, female, male, enemies, bosses, npcs, elites, companions,
+  villains, faction_leaders, side_characters, spirits, beasts, demons,
+  angels, nobles, merchants, mages, knights, priests, royalty, assassins, dragons
+
+mafia: mc, female, male, enemies, bosses, npcs, companions, villains,
+  faction_leaders, side_characters, gang_members, criminals, informants,
+  enforcers, underbosses, police, lawyers, corrupt_officials
+
+romance: mc, female, male, npcs, companions, side_characters,
+  love_interests, rivals, family, friends, exes, mentors
+
+horror: mc, female, male, enemies, bosses, npcs, companions, villains,
+  side_characters, monsters, cultists, paranormal, investigators, victims, possessed
+
+detective: mc, female, male, npcs, companions, villains, side_characters,
+  detectives, criminals, suspects, witnesses, police, lawyers, informants, victims
+
+space_scifi: mc, female, male, enemies, bosses, npcs, companions, villains,
+  faction_leaders, side_characters, aliens, robots, scientists, officers,
+  pilots, engineers, soldiers, diplomats, merchants
+
+military_war: mc, female, male, enemies, bosses, npcs, companions, villains,
+  faction_leaders, side_characters, soldiers, officers, generals, medics,
+  snipers, civilians, spies, prisoners
+
+apocalypse: mc, female, male, enemies, bosses, npcs, companions, villains,
+  faction_leaders, side_characters, survivors, raiders, refugees, leaders,
+  scientists, children, cultists
+
+historical: mc, female, male, enemies, bosses, npcs, companions, villains,
+  faction_leaders, side_characters, nobles, royalty, soldiers, merchants,
+  priests, scholars, servants, assassins
+
+survival: mc, female, male, enemies, bosses, npcs, companions, villains,
+  side_characters, survivors, wildlife, traders, hunters, scouts, scientists
+
+superpower: mc, female, male, enemies, bosses, npcs, companions, villains,
+  faction_leaders, side_characters, heroes, antiheroes, organization_agents,
+  scientists, civilians, trainers
+
+isekai: mc, female, male, enemies, bosses, npcs, companions, villains,
+  faction_leaders, side_characters, spirits, beasts, demons, angels, nobles,
+  merchants, royalty, gods, heroes, guides, summoners
+
+vampire: mc, female, male, enemies, bosses, npcs, companions, villains,
+  faction_leaders, side_characters, vampires, hunters, thralls, nobles,
+  werewolves, witches, humans, half_bloods
+
+slice_of_life: mc, female, male, npcs, companions, side_characters,
+  family, friends, coworkers, neighbors, love_interests, mentors, shopkeepers
+
+thriller: mc, female, male, enemies, bosses, npcs, companions, villains,
+  side_characters, agents, informants, targets, assassins, police,
+  politicians, witnesses
+
+crime_noir: mc, female, male, enemies, bosses, npcs, companions, villains,
+  side_characters, detectives, criminals, lawyers, corrupt_officials,
+  informants, femme_fatales, witnesses, victims
+
+==================================================
+IMAGE ASSETS — USER-PROVIDED, NOT AI GENERATED
+==================================================
+
+The app does NOT generate portrait images.
+The user manually places PNG images in genre subfolders.
+The app assigns them procedurally when new characters appear.
+
+PORTRAIT ASSIGNMENT FLOW:
+1. AI generates new character with /**new_character:Name:gender:role**/ tag
+2. OrchestrationService calls PortraitService.assignPortrait()
+3. PortraitService checks SQLite — does this character already have a portrait?
+4. If YES: return existing portrait_path
+5. If NO:
+   a. Build path: assets/genres/{genre}/{role_folder}/
+   b. Use rootBundle + AssetManifest to list .png files in that folder
+   c. Load all portrait_paths already assigned in this novel from SQLite
+   d. Filter out already-assigned paths (no duplicates within one story)
+   e. If remaining pool is empty: allow reuse from full pool
+   f. Randomly pick one path using math.Random()
+   g. INSERT portrait_path into characters table for this uid
+   h. Return path
+6. If folder is completely empty: return assets/ui/placeholder_{gender}.png
+7. Portrait is now permanent for this character in this story forever
+
+==================================================
+MULTI-CHARACTER DIALOGUE ENGINE
+==================================================
+
+The AI outputs structured text. Flutter maps it to chat bubbles.
+
+EXPECTED AI OUTPUT FORMAT:
+  [Narrator] Scene description text here.
+  [Character Name] "Dialogue line here."
+  [Character Name] "Another line."
+
+Flutter rendering:
+  Each line → one bubble
+  Narrator line → full-width gray bar, italic, no avatar
+  Character line → left-aligned bubble with:
+    - CircleAvatar (character portrait PNG)
+    - Character name label (small, above bubble)
+    - Rounded bubble container
+    - Text content
+    - Unique color per character (assigned on first appearance, stored in SQLite)
+  Typing animation (three animated dots) appears before each bubble
+  Bubbles appear one at a time with configurable delay (default 300ms)
+  ListView auto-scrolls to newest bubble
+
+USER ROLEPLAY BUBBLES:
+  When user types a custom action, show it as a right-aligned bubble
+  Different color (e.g. dark blue) to distinguish from AI characters
+  Label: "You"
+
+==================================================
+ADAPTIVE INTERACTION MODES
+==================================================
+
+The AI emits /**interaction_mode:X**/ tags that switch the UI bottom area.
+
+CINEMATIC MODE (/**interaction_mode:cinematic**/):
+  - Hide all input elements
+  - Show faint "Tap anywhere to continue" text at bottom
+  - In Pilot Mode: auto-advance after 3 seconds automatically
+
+PASSIVE MODE (/**interaction_mode:passive**/):
+  - No input required
+  - Bubbles appear in sequence automatically
+  - User just reads
+
+DECISION MODE (/**interaction_mode:decision**/):
+  - Parse all /**choice**/ tags into button list
+  - Render as animated panel sliding up from bottom
+  - ALWAYS append "Custom Action" as the last button
+  - Buttons are disabled after one is tapped
+  - Show loading state while generating next scene with chosen action
+  - Send chosen action text back to OrchestrationService
+
+ROLEPLAY MODE (/**interaction_mode:roleplay**/):
+  - Show keyboard-aware text input field at bottom
+  - Send button activates when text is not empty
+  - On submit: show user text as right-aligned bubble + generate next scene
+
+==================================================
+PILOT MODE — FULL IMPLEMENTATION
+==================================================
+
+FILE: lib/services/pilot_service.dart
+
+Pilot Mode = AI controls all story decisions automatically.
+Shown as a floating toggle button in the story screen top area.
+Active state: button glows blue with pulsing animation.
+Inactive state: button is dim gray.
+
+WHEN DECISION MODE APPEARS AND PILOT IS ACTIVE:
+1. Collect all choice texts from parsed /**choice**/ tags
+2. Build decision system prompt from orchestration_core.preset + pilot_autopilot_decision.preset
+3. Build decision user prompt:
+   "Given this story context, select the best choice.
+    Genre: {genre}
+    Current arc: {current_arc}
+    MC emotional state: {emotional_state}
+    Recent events: {last_3_scene_summaries}
+    Character motivations: {mc_traits_from_sqlite}
+    Top relationships: {top_3_relationship_values}
+
+    Choices:
+    1. {choice_1}
+    2. {choice_2}
+    3. {choice_3}
+    4. {choice_4}
+
+    Output ONLY a single digit (1, 2, 3, or 4). Nothing else."
+4. Call modelService.generateText(systemPrompt, userPrompt, maxTokens: 5)
+5. Parse response: find first digit character in response string
+6. Map digit to choice index, select that choice
+7. Continue story with selected choice
+
+PilotService NEVER uses Random() or dart:math random selection.
+Every pilot decision goes through the model.
+
+AUTO-PAUSE TRIGGERS (PilotService checks after every scene):
+/**pilot_pause:major_death**/       → Pause, notify: "A character has died. Resume Pilot?"
+/**pilot_pause:moral_dilemma**/     → Pause, notify: "Major moral decision ahead. Take control?"
+/**pilot_pause:relationship_turn**/ → Pause, notify: "Relationship turning point. Continue Pilot?"
+/**pilot_pause:branch_event**/      → Pause, notify: "Story branch point detected. Take control?"
+
+After each pause, user can tap "Resume Pilot" to continue or leave it off.
+
+==================================================
+ORCHESTRATION SERVICE — COMPLETE FLOW
+==================================================
+
+FILE: lib/services/orchestration_service.dart
+
+This is the brain of Eden Novel. Every scene goes through this.
+
+generateNextScene(novelId, userAction) async:
+
+  STEP 1 — LOAD WORLD STATE
+    worldState = await WorldStateService.getWorldState(novelId)
+    Extract: genre, current_location, current_arc, emotional_state,
+             narrative_pacing, allowed_fields, forbidden_fields
+
+  STEP 2 — STACK PRESETS
+    selectedPresets = []
+    selectedPresets.add('{genre}_genre')          // always load genre preset
+    selectedPresets.add('orchestration_core')      // always load
+    selectedPresets.add('structured_output_formatting') // always load
+    selectedPresets.add('dialogue_realism')        // always load
+    selectedPresets.add('anti_repetition')         // always load
+    selectedPresets.add('anti_ai_generic_dialogue') // always load
+    selectedPresets.add('character_metadata_expansion') // always load
+    selectedPresets.add('environment_generation')  // always load
+    if (worldState.pilotModeActive) selectedPresets.add('pilot_mode_core')
+    if (sceneType == 'combat') selectedPresets.add('combat_scene')
+    if (sceneType == 'romance') selectedPresets.add('romance_scene')
+    if (sceneType == 'horror') selectedPresets.add('horror_atmosphere')
+    // Add more conditionally based on scene context
+    systemPrompt = presetManager.stackPresets(selectedPresets)
+
+  STEP 3 — RETRIEVE MEMORIES
+    recentScenes = await MemoryService.getLastNScenes(novelId, 5)
+    activeCharacters = await CharacterService.getActiveCharacters(novelId)
+    relationships = await RelationshipService.getTopRelationships(novelId, 5)
+    establishedLocations = worldState.establishedLocations
+
+  STEP 4 — BUILD USER PROMPT
+    userPrompt = """
+    === WORLD STATE ===
+    Genre: {genre}
+    Current Location: {current_location}
+    Current Arc: {current_arc}
+    Time: {time_of_day}, Day {day_number}
+    Weather: {weather}
+    Emotional State: {emotional_state}
+
+    === ACTIVE CHARACTERS ===
+    {character_list_with_metadata}
+
+    === RELATIONSHIPS ===
+    {top_relationships}
+
+    === RECENT EVENTS ===
+    {last_5_scene_summaries}
+
+    === ESTABLISHED LOCATIONS (use these names consistently) ===
+    {established_locations_list}
+
+    === LAST USER ACTION ===
+    {userAction}
+
+    === INSTRUCTION ===
+    Continue the story. Output in structured format with tags.
+    Do not repeat phrases from recent scenes.
+    Use established location names exactly as given.
+    Keep genre: {genre}. No cultivation terms in school story. Etc.
+    """
+
+  STEP 5 — CALL HF API
+    Stream<String> tokenStream = modelService.generateStream(systemPrompt, userPrompt)
+
+  STEP 6 — PARSE STREAMING TOKENS
+    As tokens arrive:
+      - TagParser.processToken(token) → updates internal state
+      - NarrativeParser.addToken(token) → builds visible text
+      - Render completed lines to StoryScreen bubble list in real time
+
+  STEP 7 — POST-GENERATION VALIDATION
+    After full response received:
+    - ValidationService.validateOutput(rawOutput, worldState)
+    - Check: all speaker UIDs exist or create new characters
+    - Check: no forbidden metadata fields for current genre
+    - Check: location names match established_locations (or add new one)
+    - Check: relationship changes are coherent
+    - If validation fails on critical fields: regenerate (max 3 attempts)
+    - If still failing: log errors and render anyway with warnings
+
+  STEP 8 — UPDATE SQLITE
+    - Save scene to scenes table
+    - Update character records if /**character_update**/ tags found
+    - Create new characters if /**new_character**/ tags found and assign portraits
+    - Update world_state JSON (location, emotional_state, pacing, etc.)
+    - Update character_relationships if /**relationship_update**/ tags found
+    - Increment scene_count_since_chapter
+    - If scene_count >= autoChapterInterval: trigger chapter generation
+    - If /**chapter_end:true**/: trigger chapter generation
+    - If /**level_up:true**/: queue LevelUpOverlay
+    - If /**skill_unlock:X**/: queue skill unlock notification
+
+  STEP 9 — TRIGGER QUEUED OVERLAYS
+    - If level_up queued: show LevelUpOverlay (pauses story)
+    - If skill_unlock queued: show SkillUnlockNotification
+
+  STEP 10 — CHECK PILOT MODE
+    - If pilot mode active: schedule next scene after brief delay
+    - Check for pilot_pause tags and pause if found
+
+==================================================
+STRUCTURED NARRATIVE MARKUP PROTOCOL — ALL TAGS
+==================================================
+
+FILE: lib/parsers/tag_parser.dart
+
+Implement a complete parser for ALL of these tags.
+Tags are wrapped in /**  **/ format.
+Tags are NEVER shown to the user — stripped before display.
+Tags update internal app state before corresponding text renders.
+Unknown tags: log to debug console and skip (never crash).
+
+COMPLETE TAG LIST:
+
+/**scene_start**/
+  → Clear bubble list for new scene, reset typing queue
+
+/**scene_end**/
+  → Signal end of scene, trigger post-scene processing
+
+/**location:Location Name**/
+  → Set current_location in world state, add to established_locations if new
+
+/**location_change:Location Name**/
+  → Same as above, alias tag
+
+/**interaction_mode:cinematic**/
+/**interaction_mode:decision**/
+/**interaction_mode:roleplay**/
+/**interaction_mode:passive**/
+  → Switch UI bottom area to corresponding mode
+
+/**speaker_uid:char_014**/
+  → Tag the next dialogue line with this character UID for portrait lookup
+
+/**new_character:CharacterName:gender:role**/
+  → Create character record in SQLite, call PortraitService.assignPortrait()
+  → gender = male|female|unknown
+  → role = mc|companion|villain|npc|enemy|boss|side_character etc.
+
+/**choice**/ Choice text here
+  → This line is a choice button (collect all for decision mode)
+
+/**level_up:true**/
+  → After scene ends, trigger LevelUpOverlay
+
+/**character_update:uid:fieldname:newvalue**/
+  → UPDATE characters SET metadata_json.{fieldname} = {newvalue} WHERE uid = {uid}
+
+/**chapter_end:true**/
+  → After scene ends, trigger chapter generation
+
+/**pilot_pause:major_death**/
+/**pilot_pause:moral_dilemma**/
+/**pilot_pause:relationship_turn**/
+/**pilot_pause:branch_event**/
+  → If pilot mode active: pause it and notify user
+
+/**emotion:angry**/
+/**emotion:sad**/
+/**emotion:happy**/
+/**emotion:fearful**/
+/**emotion:determined**/
+  → Tag emotional state (used for future expression system + memory)
+
+/**pause:1500**/
+  → Insert 1500ms delay before rendering next bubble
+
+/**bold**/ text /**endbold**/
+  → Apply bold formatting to wrapped text in bubble
+
+/**italic**/ text /**enditalic**/
+  → Apply italic formatting
+
+/**whisper**/ text /**endwhisper**/
+  → Render in smaller, faded style (whispered dialogue)
+
+/**thought**/ text /**endthought**/
+  → Render in italic, slightly different color (internal monologue)
+
+/**relationship_update:char_uid:relationship_type:numeric_value**/
+  → UPDATE character_relationships SET value = {numeric_value}
+  → Types: trust|fear|romance|rivalry|loyalty|hatred|respect
+
+/**skill_unlock:SkillName**/
+  → After scene, show skill unlock notification card
+
+/**world_event:EventName**/
+  → Log event to world_state.world_events array
+
+/**faction_change:FactionName:numeric_value**/
+  → Update faction standing in world state
+
+/**time_skip:3 hours later**/
+  → Show a centered time-skip banner: "— 3 hours later —"
+
+/**arc_complete:ArcName**/
+  → Log arc completion, trigger chapter end automatically
+
+/**character_death:char_uid**/
+  → Set character status to 'dead' in SQLite
+  → Update character list in Characters panel
+
+/**character_status:char_uid:new_status**/
+  → Update character status (alive|dead|missing|unknown|injured|transformed)
+
+/**inventory_add:item_name:quantity**/
+  → Add item to MC inventory in SQLite
+
+/**inventory_remove:item_name:quantity**/
+  → Remove item from MC inventory in SQLite
+
+==================================================
+UNIVERSAL LEVELING AND PROGRESSION SYSTEM
+==================================================
+
+FILE: lib/services/progression_service.dart
+FILE: lib/screens/progression/level_up_overlay.dart
+
+GENRE STAT SETS — ALL 20 GENRES (implement every one):
+
+zombie:        [Core Level, Mutation Stability, Infection Evolution, Survival Rank, Biomass Adaptation, Combat Instinct, Scavenging]
+school:        [Reputation, Intelligence, Athletic Ability, Social Influence, Club Rank, Academic Score, Leadership]
+fantasy:       [Mana Capacity, Swordsmanship, Blessing Rank, Guild Reputation, Elemental Affinity, Magic Control, Endurance]
+cyberpunk:     [Neural Sync, Implant Stability, Hacking Skill, Threat Rating, Corporate Influence, Reflex Speed, Black Market Rep]
+romance:       [Trust, Emotional Bond, Relationship Stage, Intimacy Progression, Emotional Stability, Charisma, Empathy]
+cultivation:   [Realm Level, Spiritual Root Purity, Dao Comprehension, Sect Rank, Artifact Proficiency, Qi Density, Mental Fortitude]
+military_war:  [Combat Rank, Tactical Skill, Unit Loyalty, Battlefield Experience, Command Authority, Endurance, Morale]
+mafia:         [Influence, Street Cred, Loyalty Rating, Territory Control, Fear Rating, Negotiation, Combat Skill]
+horror:        [Sanity, Fear Resistance, Survival Instinct, Occult Knowledge, Stealth, Endurance, Perception]
+detective:     [Deduction, Evidence Gathering, Network Contacts, Intimidation, Observation, Case Reputation, Legal Knowledge]
+space_scifi:   [Neural Interface, Piloting, Engineering Skill, Combat Training, Alien Language, Rank, Exploration Points]
+apocalypse:    [Survival Rank, Group Loyalty, Resource Management, Combat Level, Fortification Skill, Leadership, Endurance]
+historical:    [Nobility Rank, Political Influence, Combat Mastery, Court Reputation, Wealth, Loyalty, Strategic Mind]
+survival:      [Endurance, Foraging, Crafting, Navigation, Fire Mastery, Hunting, Shelter Building]
+superpower:    [Power Level, Control Mastery, Threat Class, Hero Rank, Public Reputation, Combat Score, Stamina]
+isekai:        [Adventurer Rank, Magic Proficiency, World Adaptation, Party Reputation, Blessing Level, Combat Level, Charisma]
+vampire:       [Blood Rank, Bloodline Purity, Dominion, Age Power, Sunlight Resistance, Influence, Feeding Control]
+slice_of_life: [Social Bonds, Life Experience, Happiness, Skill Mastery, Reputation, Relationships, Personal Growth]
+thriller:      [Threat Assessment, Survival Instinct, Network Trust, Deception, Combat Readiness, Intelligence, Endurance]
+crime_noir:    [Street Reputation, Case Closed Count, Police Heat, Underworld Trust, Combat Skill, Deduction, Contacts]
+
+LEVEL UP TRIGGER FLOW:
+When /**level_up:true**/ is detected after a scene:
+1. Pause all story rendering
+2. Build skill generation system prompt from ai_skill_generation.preset
+3. Build skill generation user prompt:
+   "Generate a level-up result for a {genre} story character named {mc_name}.
+    Current level: {current_level}
+    Active progression path: {active_path}
+    Recent story events: {last_2_scene_summaries}
+    Character traits: {mc_traits}
+
+    Output ONLY valid JSON with no other text, no markdown, no backticks:
+    {
+      'rank_before': 'Bronze Rank II',
+      'rank_after': 'Bronze Rank III',
+      'stat_increases': [
+        {'name': 'Core Level', 'amount': 2},
+        {'name': 'Combat Instinct', 'amount': 1}
+      ],
+      'unlocked_skill': {
+        'name': 'Blood Resonance',
+        'description': 'One sentence description.',
+        'effects': ['Effect one', 'Effect two'],
+        'rarity': 'rare',
+        'evolution_hint': 'Could evolve into something greater'
+      },
+      'bonus_choices': ['Increase Combat', 'Increase Agility', 'Increase Intelligence']
+    }"
+4. Call modelService.generateText(systemPrompt, userPrompt, maxTokens: 400)
+5. Strip any markdown backticks from response
+6. Parse JSON with try/catch
+7. If parsing fails: use fallback skill from hardcoded genre list
+8. Show LevelUpOverlay with parsed data
+9. User allocates points + selects bonus → confirm
+10. Save to progression_data and skill_registry tables
+11. Resume story
+
+FALLBACK SKILL LISTS (hardcoded, used when AI JSON generation fails):
+Implement at least 7 fallback skills per genre for ALL 20 genres:
+
+zombie:        Survivor's Instinct, Mutation Sense, Blood Trail, Iron Stomach, Scavenger Eye, Dead Silence, Bone Armor
+fantasy:       Mana Pulse, Blade Aura, Stone Skin, Wind Step, Spirit Sight, Fire Breath, Shadow Cloak
+cultivation:   Qi Spiral, Iron Body, Dragon Breath, Cloud Step, Dao Eye, Thunder Palm, Void Sense
+cyberpunk:     Ghost Protocol, Neural Spike, Data Burn, Reflex Boost, System Crack, Chrome Step, Signal Jam
+school:        Study Focus, Social Read, Crowd Control, Iron Will, Silent Influence, Quick Study, Pressure Immunity
+mafia:         Street Sense, Iron Nerve, Shadow Deal, Loyalty Oath, Fear Aura, Quick Draw, Network Eyes
+romance:       Empathy Surge, Trust Shield, Emotional Read, Comfort Aura, Bond Seal, Heart Sense, Calm Presence
+horror:        Sanity Wall, Fear Feed, Dark Step, Whisper Sense, Void Touch, Pale Aura, Blood Chill
+detective:     Clue Sight, Logic Chain, Network Tap, Pressure Read, Evidence Lock, Shadow Track, Mind Palace
+space_scifi:   Reflex Implant, Neural Map, Zero-G Adapt, Shield Sync, Scan Protocol, Void Step, Pulse Strike
+military_war:  Battle Sense, Iron Discipline, Cover Fire, Tactical Eye, Endurance Wall, Command Voice, Wound Resist
+apocalypse:    Resource Sense, Group Bond, Fortify, Last Stand, Scavenger, Rally, Threat Read
+historical:    Noble Bearing, Steel Nerve, Court Sense, Battle Cry, Tactical Mind, Loyalty Bond, Honor Shield
+survival:      Wild Sense, Endure, Craft Master, Path Find, Fire Soul, Hunt Eye, Shelter Mind
+superpower:    Power Surge, Control Lock, Threat Sense, Hero Aura, Crowd Read, Speed Burst, Shield Wall
+isekai:        World Adapt, Magic Eye, Rank Surge, Blessing Touch, Combat Read, Charm Aura, Guide Sense
+vampire:       Blood Sight, Dominion Wave, Night Step, Thrall Bond, Age Power, Sun Resist, Feed Control
+slice_of_life: Bond Sense, Life Read, Happiness Aura, Skill Flow, Rep Build, Relation Lock, Growth Eye
+thriller:      Threat Sense, Survival Lock, Network Read, Deception Aura, Combat Edge, Intel Flow, Endure Wall
+crime_noir:    Street Eye, Case Lock, Heat Sense, Trust Build, Combat Read, Deduce Flow, Contact Web
+
+==================================================
+LEVEL UP OVERLAY — CINEMATIC UI REQUIREMENTS
+==================================================
+
+FILE: lib/screens/progression/level_up_overlay.dart
+
+This is a Stack widget rendered over the story screen.
+It is NOT a dialog, NOT an AlertDialog.
+It covers the entire screen with an animated dark overlay.
+
+ANIMATION SEQUENCE (implement all with flutter_animate or AnimationController):
+1. Black semi-transparent overlay fades in over 300ms
+2. "LEVEL UP" text: scale from 0.0 to 1.0 with bouncy curve, slides from top
+3. Gold shimmer effect on "LEVEL UP" text using shimmer package
+4. Rank text fades in: "{rank_before} → {rank_after}"
+5. Divider line animates drawing in from left to right
+6. Stat increase rows slide in from left, staggered 150ms apart each:
+   "+2 Core Level" in green
+   "+1 Combat Instinct" in green
+7. "Unlocked Skill:" label fades in
+8. SkillCard widget slides up from below with purple/blue glow effect
+9. "Allocate Points:" section and allocation buttons fade in
+10. "Choose Bonus:" label appears
+11. Three BonusChoiceButton widgets slide up from below
+12. "Confirm" button pulses with opacity animation
+
+VISUAL STYLE:
+  Background gradient: #0a0a1a → #1a1a2e
+  "LEVEL UP": white/gold, font-size 40, fontWeight bold
+  Rank text: amber color
+  Stat increases: green (#4CAF50), "+" prefix
+  Skill card border colors: gray (common), blue (rare), purple (epic), animated gold (legendary)
+  Confirm button: blue gradient, rounded, pulsing
+
+STAT ALLOCATION WIDGET (inside overlay):
+  Shows "X points remaining" counter
+  For each genre stat:
+    Row: [StatName] [current value] [─] [display_value] [+]
+    [─] decreases by 1 (min: current base)
+    [+] increases by 1 (max: limited by remaining points)
+  Real-time update of "remaining" counter
+  Cannot go below 0 remaining points
+
+BONUS CHOICE BUTTONS (3 buttons):
+  Side by side or in column (fit the screen)
+  Each: Card with icon + label
+  Tap to select → highlighted border
+  Must select one before Confirm button activates
+
+==================================================
+ASK EDEN SYSTEM
+==================================================
+
+FILE: lib/services/ask_eden_service.dart
+FILE: lib/screens/ask_eden/ask_eden_overlay.dart
+
+Ask Eden is a narrative assistant built into the app.
+Accessed via "Ask Eden" tab in bottom navigation of story screen.
+Slides up as a modal panel over the story screen.
+
+PURPOSE: Answer factual questions about the story.
+It does NOT roleplay. It does NOT control the story. It does NOT change state.
+It ONLY explains what has happened based on saved story data.
+
+PROMPT STRUCTURE FOR ASK EDEN:
+  System prompt: ask_eden_core.preset content + ask_eden_system_explainer.preset content
+  User prompt:
+  "Story data:
+   Title: {story_title}
+   Genre: {genre}
+   Chapter summaries: {last_10_chapter_summaries}
+   Active characters: {character_list_with_metadata}
+   World state: {world_state_summary}
+   Key relationships: {relationship_data}
+
+   User question: {user_question}"
+
+API CALL: modelService.generateText(systemPrompt, userPrompt, maxTokens: 400)
+
+ASK EDEN UI:
+  Dark themed modal panel
+  Header: "Ask Eden" with close button
+  Chat history (session only, not persisted)
+  User messages: right-aligned
+  Eden responses: left-aligned with small "Eden" avatar
+  Input field at bottom with send button
+  Loading indicator while fetching response
+  Each response non-streaming (full response at once for simplicity)
+
+==================================================
+CHARACTER DATABASE PANEL
+==================================================
+
+FILE: lib/screens/characters/character_panel.dart
+FILE: lib/screens/characters/character_detail_card.dart
+
+CRITICAL RULE: This panel MUST show ONLY characters from the CURRENT active novel.
+When the user switches to a different novel, this panel MUST reload its data.
+Never mix characters from different novels.
+
+CHARACTER LIST VIEW:
+  - Loaded from SQLite: SELECT * FROM characters WHERE novel_id = {activeNovelId}
+  - Sorted: status='alive' first, then by first_appeared_chapter ASC
+  - Each item: CircleAvatar (portrait) + display_name + status badge + relationship indicator
+  - Status badge colors: green=alive, red=dead, yellow=missing, gray=unknown
+  - Tap → expand CharacterDetailCard
+
+CHARACTER DETAIL CARD — UNIVERSAL FIELDS (always shown):
+  - Portrait (larger image)
+  - Full Name
+  - Nickname (if any)
+  - Age
+  - Status (with color-coded badge)
+  - Marital Status
+  - Last Known Location
+  - Affiliation / Faction
+  - Relationship With Player (numeric bar: -100 red to +100 green)
+  - Known Traits (displayed as chips)
+  - Known Secrets (unlocked through story events)
+  - First Appeared (chapter name/number)
+
+GENRE-SPECIFIC FIELDS (loaded from metadata_json, filtered by allowed_fields):
+  cultivation:   Cultivation Rank, Sect, Dao Affinity, Spiritual Root, Breakthrough Stage, Artifacts
+  school:        Grade, Classroom, Clubs, Academic Rank, Social Circle, Romantic Status
+  mafia:         Gang Name, Territory, Wanted Level, Loyalty Rank, Known Crimes
+  fantasy:       Mana Affinity, Guild Rank, Blessings, Curses, Companion Creatures, Artifacts
+  zombie:        Infection Status, Survival Role, Combat Rating, Mutation Level
+  cyberpunk:     Neural Implants, Hacking Level, Corp Affiliation, Bounty Value
+  military_war:  Military Rank, Unit, Combat Specialization, Medals, Injury Status
+  horror:        Sanity Level, Curse Status, Supernatural Contact, Known Rituals
+  isekai:        Class, Adventurer Rank, Special Abilities, World Origin
+  vampire:       Blood Rank, Bloodline, Estimated Age, Day Walking, Thrall Count
+  space_scifi:   Ship Assignment, Rank, Species, Neural Interface Version
+  superpower:    Power Name, Power Class (E/D/C/B/A/S/SS), Power Origin, Threat Level
+
+DYNAMIC FIELD RENDERING:
+  CharacterDetailCard iterates over ALL keys in metadata_json.
+  For every key-value pair found, render it as a labeled row.
+  Unknown keys (AI-added over time) render as: [Key]: [Value]
+  This ensures future AI-expanded fields always appear automatically.
+  Do NOT hardcode only the fields listed above — also show anything else.
+
+==================================================
+WORLD STATE — COMPLETE JSON SCHEMA
+==================================================
+
+Stored per novel in SQLite world_state table.
+
+{
+  "genre": "zombie",
+  "active_novel_id": "novel_001",
+  "active_timeline_id": "timeline_001",
+  "current_chapter": 3,
+  "current_scene": 12,
+  "scene_count_since_chapter": 7,
+  "current_location": "loc_001",
+  "current_arc": "Escape from quarantine zone",
+  "time_of_day": "Night",
+  "day_number": 14,
+  "weather": "Heavy rain",
+  "allowed_fields": ["infection_status","survival_role","combat_rating","mutation_level","core_level"],
+  "forbidden_fields": ["cultivation_rank","mana_core","sect_rank","school_grade","mana_affinity"],
+  "enabled_systems": ["leveling","infection","survival_resources","relationships"],
+  "established_locations": [
+    {"id":"loc_001","name":"Ruined Catacombs","description":"Underground ruins beneath the city","first_appeared":"ch1_sc3"}
+  ],
+  "active_factions": [],
+  "world_events": [],
+  "emotional_state": "tense",
+  "narrative_pacing": "escalating",
+  "pilot_mode_active": false,
+  "progression_state": {
+    "current_level": 5,
+    "current_rank": "Bronze Rank II",
+    "unspent_points": 0,
+    "active_path": "Survivor Path",
+    "stats": {"Core Level": 5, "Mutation Stability": 3, "Survival Rank": 4}
+  },
+  "active_character_uids": [],
+  "last_updated": "2024-01-01T00:00:00Z"
+}
+
+VALIDATION RULES:
+  Before saving any AI-generated character field: check allowed_fields
+  If field name is in forbidden_fields: drop it silently, log warning
+  If field name not in allowed_fields: drop it silently, log warning
+  This prevents cultivation metadata appearing in zombie stories, etc.
+
+==================================================
+SQLITE DATABASE — ALL 13 TABLES
+==================================================
+
+FILE: lib/database/database_helper.dart
+
+Create all tables in onCreate callback. Use onUpgrade for migrations.
+
+TABLE novels:
+  id TEXT PRIMARY KEY
+  title TEXT NOT NULL
+  genre TEXT NOT NULL
+  created_at TEXT NOT NULL
+  last_played_at TEXT
+  active_timeline_id TEXT
+  mc_portrait_path TEXT
+  total_chapters INTEGER DEFAULT 0
+  story_seed TEXT
+
+TABLE chapters:
+  id TEXT PRIMARY KEY
+  novel_id TEXT NOT NULL
+  timeline_id TEXT NOT NULL
+  chapter_number INTEGER NOT NULL
+  title TEXT
+  summary TEXT
+  created_at TEXT NOT NULL
+  character_snapshot_json TEXT
+  world_snapshot_json TEXT
+
+TABLE scenes:
+  id TEXT PRIMARY KEY
+  chapter_id TEXT NOT NULL
+  novel_id TEXT NOT NULL
+  timeline_id TEXT NOT NULL
+  scene_number INTEGER NOT NULL
+  raw_output TEXT
+  parsed_bubbles_json TEXT
+  interaction_mode TEXT
+  metadata_json TEXT
+  created_at TEXT NOT NULL
+
+TABLE characters:
+  id TEXT PRIMARY KEY
+  novel_id TEXT NOT NULL
+  internal_uid TEXT NOT NULL
+  display_name TEXT NOT NULL
+  portrait_path TEXT
+  bubble_color TEXT
+  status TEXT DEFAULT 'alive'
+  gender TEXT
+  role TEXT
+  metadata_json TEXT
+  first_appeared_chapter INTEGER
+  created_at TEXT NOT NULL
+
+TABLE character_relationships:
+  id TEXT PRIMARY KEY
+  novel_id TEXT NOT NULL
+  character_a_uid TEXT NOT NULL
+  character_b_uid TEXT NOT NULL
+  relationship_type TEXT
+  value INTEGER DEFAULT 0
+  description TEXT
+  updated_at TEXT NOT NULL
+
+TABLE world_state:
+  id TEXT PRIMARY KEY
+  novel_id TEXT NOT NULL UNIQUE
+  state_json TEXT NOT NULL
+  updated_at TEXT NOT NULL
+
+TABLE progression_data:
+  id TEXT PRIMARY KEY
+  novel_id TEXT NOT NULL
+  character_uid TEXT NOT NULL
+  level INTEGER DEFAULT 1
+  rank TEXT
+  stats_json TEXT
+  unspent_points INTEGER DEFAULT 0
+  active_path TEXT
+  paths_json TEXT
+  updated_at TEXT NOT NULL
+
+TABLE skill_registry:
+  id TEXT PRIMARY KEY
+  novel_id TEXT NOT NULL
+  character_uid TEXT NOT NULL
+  skill_name TEXT NOT NULL
+  skill_description TEXT
+  skill_effects_json TEXT
+  rarity TEXT DEFAULT 'common'
+  evolution_hint TEXT
+  is_active INTEGER DEFAULT 1
+  unlocked_at TEXT NOT NULL
+
+TABLE skill_tree_nodes:
+  id TEXT PRIMARY KEY
+  novel_id TEXT NOT NULL
+  character_uid TEXT NOT NULL
+  node_name TEXT NOT NULL
+  parent_node_id TEXT
+  path_name TEXT
+  is_unlocked INTEGER DEFAULT 0
+  is_hidden INTEGER DEFAULT 0
+  required_level INTEGER DEFAULT 1
+  required_skill_ids TEXT
+  genre TEXT NOT NULL
+
+TABLE timelines:
+  id TEXT PRIMARY KEY
+  novel_id TEXT NOT NULL
+  parent_timeline_id TEXT
+  branch_point_chapter INTEGER
+  branch_label TEXT
+  created_at TEXT NOT NULL
+  is_active INTEGER DEFAULT 1
+
+TABLE memories:
+  id TEXT PRIMARY KEY
+  novel_id TEXT NOT NULL
+  timeline_id TEXT NOT NULL
+  content TEXT NOT NULL
+  relevance_tags TEXT
+  importance_score INTEGER DEFAULT 5
+  archived_at TEXT NOT NULL
+
+TABLE inventory:
+  id TEXT PRIMARY KEY
+  novel_id TEXT NOT NULL
+  character_uid TEXT NOT NULL
+  items_json TEXT
+  currency INTEGER DEFAULT 0
+  currency_label TEXT DEFAULT 'Gold'
+  updated_at TEXT NOT NULL
+
+TABLE presets_registry:
+  id TEXT PRIMARY KEY
+  preset_name TEXT NOT NULL
+  preset_path TEXT NOT NULL
+  category TEXT NOT NULL
+  version TEXT DEFAULT '1.0'
+  is_loaded INTEGER DEFAULT 0
+  loaded_at TEXT
+
+==================================================
+PRESET SYSTEM — FULL EXPLANATION
+==================================================
+
+Every .preset file is a plain UTF-8 text file.
+They are behavioral instruction modules for the AI.
+The user will paste full prompt content into these files after setup.
+For now: create every file with this exact header template and nothing else:
+
+---
+PRESET: [preset_name_derived_from_filename]
+CATEGORY: [folder_name]
+PURPOSE: [one sentence describing what this preset instructs the AI to do]
+VERSION: 1.0
+STATUS: EMPTY — Paste your AI behavioral instructions below this line
+---
+
+THE PRESET MANAGER (lib/services/preset_manager.dart):
+
+class PresetManager {
+  final Map<String, String> _presets = {};
+  bool isLoaded = false;
+
+  Future<void> loadAllPresets() async {
+    // Use rootBundle to load preset files from assets
+    // OR use dart:io to read from project presets/ folder
+    // Scan all 22 subdirectories under presets/
+    // For each .preset file found: read content and store in _presets map
+    // Key = filename without extension (e.g. 'zombie_genre')
+    // Value = full file content as String
+    isLoaded = true;
+    print('PresetManager: Loaded ${_presets.length} presets');
+  }
+
+  String stackPresets(List<String> names) {
+    final buffer = StringBuffer();
+    for (final name in names) {
+      final content = _presets[name] ?? '';
+      if (content.isNotEmpty) {
+        buffer.writeln(content);
+        buffer.writeln('---');
+      }
+    }
+    return buffer.toString();
+  }
+
+  String getPreset(String name) => _presets[name] ?? '';
+
+  List<String> getAllPresetNames() => _presets.keys.toList();
+}
+
+IMPORTANT: Presets must be declared in pubspec.yaml assets section to be accessible via rootBundle.
+OR: Store them in the app's documents directory and read with dart:io.
+Either approach works, but must be implemented consistently.
+
+==================================================
+ALL PRESET FILES — CREATE ALL 265+
+==================================================
+
+Every file listed below must be created.
+Every file must have the header template.
+No file may be skipped.
+
+/presets/genre/ — 23 FILES:
+zombie_genre.preset, cultivation_genre.preset, school_genre.preset,
+cyberpunk_genre.preset, fantasy_genre.preset, mafia_genre.preset,
+romance_genre.preset, horror_genre.preset, detective_genre.preset,
+space_scifi_genre.preset, military_war_genre.preset, apocalypse_genre.preset,
+historical_genre.preset, survival_genre.preset, superpower_genre.preset,
+isekai_genre.preset, vampire_genre.preset, slice_of_life_genre.preset,
+thriller_genre.preset, crime_noir_genre.preset, genre_selection.preset,
+genre_pack_validation.preset, world_state_schema.preset
+
+/presets/progression/ — 24 FILES:
+leveling_system.preset, skill_tree.preset, ai_skill_generation.preset,
+progression_balance.preset, stat_growth.preset, hidden_evolution.preset,
+point_allocation.preset, rank_system.preset, class_system.preset,
+evolution_system.preset, relationship_progression.preset, reputation_progression.preset,
+zombie_progression.preset, school_progression.preset, fantasy_progression.preset,
+cyberpunk_progression.preset, romance_progression.preset, cultivation_progression.preset,
+military_progression.preset, isekai_progression.preset, universal_progression_logic.preset,
+progression_trigger_detection.preset, hidden_progression_paths.preset,
+procedural_skill_tree.preset
+
+/presets/ui/ — 17 FILES:
+level_up_screen.preset, skill_tree_ui.preset, stat_allocation_ui.preset,
+cinematic_overlay.preset, messenger_bubble_ui.preset, character_panel_ui.preset,
+world_panel_ui.preset, status_panel_ui.preset, inventory_ui.preset,
+chapter_history_ui.preset, novel_select_ui.preset, ask_eden_ui.preset,
+skill_card_ui.preset, progression_bar_ui.preset, timeline_branch_ui.preset,
+genre_picker_ui.preset, hf_setup_ui.preset
+
+/presets/combat/ — 13 FILES:
+combat_scene.preset, battle_flow.preset, attack_sequence.preset,
+tactical_moment.preset, group_combat.preset, boss_encounter.preset,
+stealth_combat.preset, magical_combat.preset, cyberpunk_combat.preset,
+zombie_combat.preset, survival_combat.preset, combat_outcome.preset,
+injury_system.preset
+
+/presets/world/ — 13 FILES:
+procedural_lore_expansion.preset, dynamic_world_evolution.preset,
+environment_generation.preset, location_naming.preset, world_state_persistence.preset,
+faction_system.preset, political_system.preset, economy_currency.preset,
+npc_schedule.preset, world_event_generator.preset, time_progression.preset,
+disaster_event.preset, war_state.preset
+
+/presets/character/ — 17 FILES:
+character_metadata_expansion.preset, emotional_continuity.preset,
+relationship_update.preset, character_introduction.preset, character_exit_death.preset,
+character_relationship_update.preset, character_status_update.preset,
+character_lore_generator.preset, character_portrait_assignment.preset,
+dynamic_character_creation.preset, dynamic_label_generation.preset,
+character_encyclopedia.preset, character_uid_mapping.preset, companion_system.preset,
+villain_behavior.preset, crowd_npc.preset, mc_status.preset
+
+/presets/orchestration/ — 15 FILES:
+orchestration_core.preset, context_builder.preset, token_optimization.preset,
+world_state_reader.preset, preset_stacking.preset, event_scheduling.preset,
+narrative_controller.preset, scene_mode_selector.preset, branch_tracker.preset,
+output_validator.preset, parser_repair.preset, pilot_mode_controller.preset,
+autopilot_decision_logic.preset, level_up_trigger.preset, skill_unlock_trigger.preset
+
+/presets/memory/ — 11 FILES:
+story_compression.preset, long_term_archive.preset, memory_retrieval.preset,
+relevant_memory_injection.preset, retrieval_query.preset,
+narrative_state_validation.preset, prompt_boundary_protection.preset,
+memory_conflict_resolver.preset, context_window_budget.preset,
+short_term_cache.preset, chapter_state_snapshot.preset
+
+/presets/interaction/ — 13 FILES:
+decision_mode.preset, open_roleplay_mode.preset, cinematic_mode.preset,
+passive_dialogue_mode.preset, combat_interaction.preset,
+negotiation_interaction.preset, romance_interaction.preset, betrayal_moment.preset,
+emotional_breakdown.preset, flashback_scene.preset, time_skip.preset,
+villain_pov.preset, group_conversation.preset
+
+/presets/formatting/ — 13 FILES:
+structured_output_formatting.preset, ui_tag_output.preset,
+hidden_metadata_output.preset, message_bubble_formatting.preset,
+interaction_mode_output.preset, button_choice_output.preset,
+emotional_formatting.preset, parser_safety_rules.preset, anti_repetition.preset,
+anti_ai_generic_dialogue.preset, vulgar_mature_dialogue.preset,
+dialogue_realism.preset, cinematic_scene_formatting.preset
+
+/presets/ask_eden/ — 8 FILES:
+ask_eden_core.preset, ask_eden_lore_explanation.preset,
+ask_eden_character_summary.preset, ask_eden_timeline_explanation.preset,
+ask_eden_relationship_analysis.preset, ask_eden_event_recap.preset,
+ask_eden_world_explanation.preset, ask_eden_system_explainer.preset
+
+/presets/relationship/ — 10 FILES:
+relationship_system.preset, trust_system.preset, romance_progression.preset,
+rivalry_system.preset, loyalty_system.preset, faction_standing.preset,
+relationship_panel.preset, reputation_system.preset, fear_system.preset,
+hatred_tracking.preset
+
+/presets/environment/ — 11 FILES:
+environment_generation.preset, place_name_generator.preset,
+location_consistency.preset, isekai_environment.preset, zombie_environment.preset,
+school_environment.preset, cultivation_environment.preset,
+cyberpunk_environment.preset, fantasy_environment.preset,
+survival_environment.preset, atmospheric_description.preset
+
+/presets/runtime/ — 13 FILES:
+hf_inference_runtime.preset, sqlite_persistence.preset, mongodb_sync.preset,
+cloud_sync.preset, sync_conflict_resolution.preset, preset_versioning.preset,
+offline_runtime.preset, session_recovery.preset, save_restore.preset,
+genre_asset_loader.preset, asset_pool_assignment.preset, model_loader.preset,
+model_inference_config.preset
+
+/presets/dialogue/ — 11 FILES:
+multi_character_dialogue.preset, speaker_selection.preset,
+interruption_system.preset, crowd_response.preset, side_character_banter.preset,
+companion_dialogue.preset, antagonist_dialogue.preset, whisper_system.preset,
+internal_monologue.preset, radio_chatter.preset, negotiation_dialogue.preset
+
+/presets/pilot/ — 6 FILES:
+pilot_mode_core.preset, pilot_autopilot_decision.preset,
+pilot_pause_triggers.preset, pilot_cinematic_continuation.preset,
+pilot_character_autonomy.preset, pilot_narrative_coherence.preset
+
+/presets/chapter/ — 9 FILES:
+chapter_generator.preset, chapter_title.preset, chapter_summary.preset,
+chapter_bootstrap.preset, story_initialization.preset, chapter_continuation.preset,
+narrative_pacing.preset, arc_completion_detection.preset, chapter_transition.preset
+
+/presets/timeline/ — 8 FILES:
+story_replay.preset, read_only_replay.preset, divergent_replay.preset,
+timeline_branching.preset, timeline_override.preset, alternate_reality.preset,
+canon_continuity.preset, story_consistency_checker.preset
+
+/presets/validation/ — 7 FILES:
+output_validation.preset, genre_pack_validation.preset,
+world_state_validation.preset, character_field_validation.preset,
+metadata_integrity_check.preset, schema_registry.preset,
+malformed_output_repair.preset
+
+/presets/sync/ — 6 FILES:
+sqlite_write.preset, mongodb_mirror.preset, cross_device_sync.preset,
+conflict_resolution.preset, backup_recovery.preset, restore_history.preset
+
+/presets/asset/ — 6 FILES:
+portrait_pool_loader.preset, portrait_assignment_logic.preset,
+genre_folder_scanner.preset, random_portrait_selector.preset,
+portrait_persistence.preset, asset_integrity_check.preset
+
+/presets/status/ — 12 FILES:
+user_status_panel.preset, world_status_panel.preset, inventory_update.preset,
+quest_objective.preset, achievement_system.preset, faction_control.preset,
+infection_system.preset, survival_resource.preset, school_reputation.preset,
+gang_territory.preset, cultivation_realm_progression.preset,
+political_influence.preset
+
+TOTAL PRESET FILES: 265+
+After creating all files, count them. Must exceed 265.
+If count is less than 265, create additional files in relevant categories.
+
+==================================================
+ALL 16 SCREENS — IMPLEMENTATION REQUIREMENTS
+==================================================
+
+SCREEN 1: HF TOKEN SCREEN
+  File: lib/screens/setup/hf_token_screen.dart
+  First screen on cold launch if no token saved.
+  Token input, test connection, help expandable.
+  Full implementation described in "HF TOKEN SETUP SCREEN" section above.
+
+SCREEN 2: MODEL SELECTION SCREEN
+  File: lib/screens/setup/model_selection_screen.dart
+  Fetches /v1/models, shows recommended list + full list.
+  User selects model, saved to SharedPreferences.
+  Full implementation described in "MODEL SELECTION SCREEN" section above.
+
+SCREEN 3: NOVEL SELECTION SCREEN
+  File: lib/screens/home/novel_selection_screen.dart
+  Grid/list of novel cards: MC portrait, title, genre badge, chapter count, last played.
+  FAB to create new novel.
+  Long press: delete, rename, duplicate options.
+  Connection status chip visible in app bar.
+
+SCREEN 4: GENRE PICKER SCREEN
+  File: lib/screens/genre/genre_picker_screen.dart
+  Grid of 20 genre cards with icons and 1-line descriptions.
+  Animated selection highlight.
+  Confirm button at bottom.
+
+SCREEN 5: STORY SCREEN (MAIN)
+  File: lib/screens/story/story_screen.dart
+  Scrollable ListView of message bubbles (auto-scroll to bottom).
+  Bottom area switches per interaction mode (cinematic/passive/decision/roleplay).
+  Top bar: current chapter name + Pilot Mode toggle button.
+  Bottom navigation: Characters | Status | World | Ask Eden.
+  Connection indicator in app bar.
+
+SCREEN 6: CHARACTER PANEL
+  File: lib/screens/characters/character_panel.dart
+  Slides up as bottom sheet or full-screen.
+  Shows ONLY current novel's characters.
+  Reloads on novel switch.
+  Expandable detail cards with dynamic metadata rendering.
+
+SCREEN 7: STATUS PANEL
+  File: lib/screens/status/status_panel.dart
+  Player MC progression: level, rank, all genre stats with animated bars.
+  Active skills list with rarity colors.
+  Skill tree access button.
+  Active quests/objectives.
+
+SCREEN 8: WORLD PANEL
+  File: lib/screens/world/world_panel.dart
+  World events log.
+  Faction standings with value bars.
+  World state summary (location, time, weather, arc).
+  Established locations list.
+
+SCREEN 9: INVENTORY PANEL
+  File: lib/screens/inventory/inventory_panel.dart
+  Item list with quantities and descriptions.
+  Currency display with genre-appropriate label.
+  Item categories (weapons, consumables, key items, etc.).
+
+SCREEN 10: CHAPTER HISTORY SCREEN
+  File: lib/screens/chapters/chapter_history_screen.dart
+  All chapters in current novel, numbered.
+  Each entry: number, title, summary, date, scene count.
+  "Replay" button → read-only mode.
+  "Branch Here" button → creates new timeline.
+
+SCREEN 11: LEVEL UP OVERLAY
+  File: lib/screens/progression/level_up_overlay.dart
+  Full-screen Stack overlay over story screen.
+  Full cinematic animation sequence.
+  Stat allocation widget. Bonus choice buttons. Confirm button.
+  Full implementation described in "LEVEL UP OVERLAY" section above.
+
+SCREEN 12: SKILL TREE SCREEN
+  File: lib/screens/progression/skill_tree_screen.dart
+  Visual tree layout using CustomPainter or InteractiveViewer.
+  Nodes connected by lines. Locked nodes grayed. Hidden = "???".
+  Pinch to zoom. Tap node for details and unlock option.
+  Paths per genre (Mutation Path, Hunter Path, etc.)
+
+SCREEN 13: ASK EDEN OVERLAY
+  File: lib/screens/ask_eden/ask_eden_overlay.dart
+  Modal chat panel. Non-streaming responses.
+  Loads story context automatically.
+  Session history shown but not persisted.
+
+SCREEN 14: TIMELINE BRANCH SCREEN
+  File: lib/screens/timeline/timeline_branch_screen.dart
+  Visual tree of all timelines/branches for current novel.
+  Tap to switch active timeline.
+  Shows branch point chapter for each branch.
+
+SCREEN 15: SETTINGS SCREEN
+  File: lib/screens/settings/settings_screen.dart
+  Full implementation described in "SETTINGS SCREEN" section above.
+  HF token config, model selection, story settings, appearance, data management.
+
+SCREEN 16: PILOT MODE TOGGLE WIDGET
+  File: lib/screens/story/pilot_toggle_widget.dart
+  Floating toggle button in story screen top area.
+  Active: pulsing blue glow animation.
+  Inactive: dim gray.
+  Tap to toggle.
+
+==================================================
+ENVIRONMENT AND LOCATION SYSTEM
+==================================================
+
+The orchestration engine generates contextually appropriate location names.
+Once used in a scene, a location is stored in world_state.established_locations.
+Before generating a new location, check existing ones for a semantic match.
+If match found: reuse existing name exactly.
+If no match: generate new, store it, use it.
+Same location never gets two different names within one story.
+
+GENRE LOCATION EXAMPLES (baked into environment preset files as reference):
+isekai:       Ruined Catacombs, Forgotten Kingdom of Elaris, Spirit Vein Forest, Ancient Spire
+zombie:       Collapsed Subway Tunnel, Abandoned Hospital Ward, Fortified Overpass, QZ Delta
+school:       Rooftop Garden, Student Council Room, Old Gymnasium, Library Floor 3
+cultivation:  Spirit Vein Cave, Black Mountain Peak, Thousand Sword Gorge, Sect Main Hall
+cyberpunk:    Neon District Sublevel 7, Grid Sector CC-9, Underground Market Row, Corp Tower 88
+fantasy:      Crystal Caverns, Royal Palace East Wing, Dark Forest Threshold, Guild Hall
+mafia:        Warehouse District, Don's Private Study, Underground Casino Level 2, Dockside
+military_war: Forward Operating Base, Command Bunker, No Man's Land Trench, Field Hospital
+horror:       Abandoned Asylum Wing C, Foggy Cemetery Gate, Sealed Basement, Bell Tower
+vampire:      Blood Court Chambers, Ancient Mausoleum, Noble Estate Ballroom, Feeding Den
+
+==================================================
+MULTI-NOVEL SYSTEM
+==================================================
+
+Each novel = completely isolated SQLite data set, filtered by novel_id.
+Switching novels MUST reload all services with the new novel_id.
+Never mix data from different novels in any panel or service.
+
+NOVEL CREATION FLOW:
+1. User taps "+" on novel selection screen
+2. Enter title (text field with validation: not empty, max 50 chars)
+3. Select genre from genre picker (all 20 genres)
+4. Optional story seed: short paragraph describing starting scenario
+5. Confirm → INSERT INTO novels → INSERT INTO world_state (genre, allowed_fields, etc.)
+   → INSERT INTO timelines (main timeline)
+   → INSERT INTO progression_data (MC, level 1, genre stats all at 0)
+   → Navigate to story screen → trigger chapter bootstrap generation
+
+CHAPTER SYSTEM:
+Auto-generate new chapter when:
+- /**chapter_end:true**/ tag appears in model output
+- scene_count_since_chapter >= configured interval (default 10)
+- User taps "End Chapter" in story screen overflow menu
+
+Chapter generation:
+1. Collect last N scene summaries from SQLite
+2. Build prompt: "Generate a chapter title and summary. Output ONLY JSON no markdown:
+   {'title': '...', 'summary': '...'}"
+3. Call modelService.generateText() (non-streaming)
+4. Strip backticks, parse JSON
+5. INSERT INTO chapters
+6. Save world state snapshot to chapter record
+7. Save character snapshot to chapter record
+8. Reset scene_count_since_chapter = 0
+9. Show chapter transition animation on story screen: "Chapter X: [Title]"
+
+TIMELINE BRANCHING:
+When user taps "Replay Chapter" then tries to make a different choice:
+1. Show dialog: "Override the timeline? This creates a new story branch. Continue?"
+2. YES: Clone world state from chapter snapshot → INSERT INTO timelines (new branch)
+        → Set novels.active_timeline_id to new timeline id
+        → All future scenes save to new timeline
+        → Original timeline preserved and viewable
+3. NO: Read-only mode. Input disabled. "Reading Mode" banner shown.
+
+==================================================
+STRUCTURED OUTPUT EXAMPLE — REFERENCE
+==================================================
+
+This is the format the orchestration prompt must demand from the AI.
+The stacked presets (especially structured_output_formatting.preset) must
+instruct the model to output in exactly this format.
+
+/**scene_start**/
+/**location:Ruined Catacombs**/
+/**interaction_mode:passive**/
+
+[Narrator] The torches flicker as water drips from ancient stone overhead. The air tastes of iron and forgotten centuries.
+
+/**speaker_uid:char_001**/
+/**emotion:fear**/
+[Elisa] "We shouldn't be here. Something is watching us from the dark."
+
+/**speaker_uid:char_002**/
+/**emotion:determined**/
+[Kael] "Keep moving. The exit is somewhere ahead. Don't stop."
+
+/**speaker_uid:char_001**/
+[Elisa] "Kael. Look at the wall."
+
+/**interaction_mode:decision**/
+/**choice**/ Move toward the wall to examine the markings
+/**choice**/ Tell them both to run immediately
+/**choice**/ Draw your weapon and scan the darkness silently
+/**choice**/ Custom action
+
+/**scene_end**/
+
+==================================================
+COST INFORMATION (SHOW IN APP)
+==================================================
+
+Show estimated cost information in Settings screen under "AI Connection":
+  "Estimated cost per scene: ~$0.001–$0.003 depending on model"
+  "100-chapter story (1000 scenes): ~$1–$3 total"
+  "Free tier available — check huggingface.co for limits"
+
+Also show in the HF token setup screen under "What does this cost?" expandable.
+
+==================================================
+FINAL BUILD INSTRUCTIONS — READ ALL
+==================================================
+
+1.  Create ALL 265+ preset files. Every single one. With header template.
+    Architecture must exist now for user to paste content later.
+    Count them after creation. Must exceed 265. Create more if needed.
+
+2.  Create ALL genre asset folders for all 20 genres.
+    Every subfolder listed must exist.
+    Every subfolder must contain a README.md file.
+
+3.  Use Flutter only. Target Android only.
+    minSdkVersion 26. targetSdkVersion 34.
+
+4.  AI inference goes to HuggingFace Inference Router ONLY.
+    URL: https://router.huggingface.co/v1
+    Authentication: Bearer token from user.
+    No other AI endpoints. No local model. No LM Studio.
+
+5.  Token is user-supplied via HFTokenScreen UI.
+    Never hardcode any token. Never store token in plain code.
+    Store token in SharedPreferences only.
+
+6.  Multi-model: fetch /v1/models, show list, user selects, save to SharedPreferences.
+    Include selected model name in every request body.
+    Show recommended models list with speed/quality labels.
+
+7.  SQLite is the ONLY database. All data isolated by novel_id.
+    No Firebase. No Supabase. No cloud DB.
+
+8.  Portrait images are manually placed by user in asset folders.
+    App assigns randomly per character per story. Permanent once assigned.
+
+9.  Characters panel shows ONLY current novel's characters.
+    Must reload on novel switch.
+
+10. Pilot Mode uses HF API to make decisions.
+    NEVER uses Random() or dart:math for choices.
+    Always queries the model with full context.
+
+11. Level-up screen is a fullscreen animated Stack overlay.
+    Not a Dialog. Not an AlertDialog. Covers entire screen.
+
+12. All preset files use .preset extension. Plain UTF-8 text.
+    PresetManager scans all 22 folders at startup.
+
+13. Skills are AI-generated JSON at runtime via HF API.
+    Hardcoded fallback lists for all 20 genres (7+ per genre).
+
+14. Location names generated per genre, stored in world_state JSON.
+    Reused consistently within a story. Never renamed mid-story.
+
+15. World state validation: allowed_fields and forbidden_fields arrays
+    prevent genre contamination. Enforce strictly before saving any metadata.
+
+16. pubspec.yaml must declare ALL asset paths including every genre subfolder.
+    Flutter cannot access folders not declared in pubspec.yaml assets section.
+
+17. AndroidManifest.xml must include: INTERNET, ACCESS_NETWORK_STATE,
+    ACCESS_WIFI_STATE, READ_EXTERNAL_STORAGE, WRITE_EXTERNAL_STORAGE,
+    READ_MEDIA_IMAGES. Application tag: largeHeap="true".
+
+18. Streaming: story scenes use stream: true.
+    Internal generation (skills, chapters, pilot decisions): stream: false.
+
+19. Rate limit handling: on 429 response, show user-friendly message with
+    countdown timer and auto-retry after 30 seconds.
+
+20. BUILD ORDER:
+    a. pubspec.yaml (all dependencies)
+    b. AndroidManifest.xml (all permissions)
+    c. SQLite database_helper.dart (all 13 tables)
+    d. All 13 database model classes
+    e. All 265+ preset files (all 22 folders)
+    f. All genre asset folders (20 genres × all subfolders)
+    g. ModelService (HF Inference Router calls)
+    h. PresetManager (scan and load presets)
+    i. HFTokenScreen + ModelSelectionScreen
+    j. Core services: WorldStateService, PortraitService, ProgressionService
+    k. OrchestrationService (main brain)
+    l. All parsers: TagParser, NarrativeParser, MetadataParser, ChoiceParser
+    m. ValidationService
+    n. MemoryService, ChapterService, NovelService
+    o. PilotService, AskEdenService
+    p. All 16 UI screens
+    q. All widgets (bubbles, choices, progression, common)
+    r. GoRouter routes setup
+    s. main.dart + app.dart (startup flow)
+    t. Run flutter pub get
+    u. Fix all dependency errors
+    v. Verify: pubspec assets lists all folders
+    w. Verify: AndroidManifest has all permissions
+    x. Count preset files (must be 265+)
+    y. Count genre subfolders (must match lists above)
+
+BUILD EVERYTHING.
+COMPLETE THE FULL IMPLEMENTATION.
+DO NOT STOP AFTER SCAFFOLDING.
+EVERY SYSTEM DESCRIBED IN THIS DOCUMENT MUST BE WORKING CODE.

@@ -1,0 +1,926 @@
+Tell Replit exactly this:
+
+Option 3. Build Eden Novel as a full React web application. Do not ask any more questions. Start building immediately and complete everything.
+==================================================
+EDEN NOVEL — COMPLETE REPLIT BUILD INSTRUCTIONS
+Build a full React web application called Eden Novel. This is an AI-powered messenger-style narrative engine. Build everything described below in one continuous session. Do not stop. Do not ask questions. Do not wait for confirmation between steps.
+==================================================
+TECH STACK — USE EXACTLY THESE
+Frontend: React 18 with hooks
+Language: JavaScript (not TypeScript)
+Styling: Tailwind CSS
+Local Storage: Dexie.js (IndexedDB wrapper) — replaces SQLite
+HTTP: fetch API (built into browser) — for HuggingFace API calls
+Routing: React Router v6
+State: React Context API + useReducer
+Animations: Framer Motion
+Icons: Lucide React
+Build tool: Vite
+Package manager: npm
+Install all packages. Run npm install after writing package.json.
+CRITICAL RULES:
+
+Pure client-side React only. No Node.js server code. No Express. No backend.
+All code runs in the browser.
+The project must build with "npm run build" and output to /dist folder.
+This is required so Capacitor can wrap it into an Android APK later.
+Do not use any server-side rendering.
+Do not use Next.js.
+Do not use any package that requires a Node.js server to run.
+
+==================================================
+PROJECT FOLDER STRUCTURE — CREATE EVERY FILE
+eden-novel/
+├── index.html
+├── package.json
+├── vite.config.js
+├── tailwind.config.js
+├── postcss.config.js
+├── capacitor.config.json
+├── .env.example
+├── public/
+│   ├── favicon.ico
+│   └── placeholder_male.png
+│   └── placeholder_female.png
+│   └── placeholder_unknown.png
+├── src/
+│   ├── main.jsx
+│   ├── App.jsx
+│   ├── index.css
+│   ├── routes.jsx
+│   ├── core/
+│   │   ├── constants.js
+│   │   ├── theme.js
+│   │   ├── utils.js
+│   │   └── genreStats.js
+│   ├── database/
+│   │   ├── db.js               (Dexie.js schema — all 13 tables)
+│   │   ├── novelDB.js
+│   │   ├── characterDB.js
+│   │   ├── sceneDB.js
+│   │   ├── chapterDB.js
+│   │   ├── worldStateDB.js
+│   │   ├── progressionDB.js
+│   │   ├── memoryDB.js
+│   │   ├── timelineDB.js
+│   │   ├── inventoryDB.js
+│   │   └── presetRegistryDB.js
+│   ├── services/
+│   │   ├── modelService.js         (HuggingFace API)
+│   │   ├── orchestrationService.js (main brain)
+│   │   ├── presetManager.js        (loads presets)
+│   │   ├── portraitService.js      (portrait assignment)
+│   │   ├── worldStateService.js
+│   │   ├── progressionService.js
+│   │   ├── memoryService.js
+│   │   ├── chapterService.js
+│   │   ├── novelService.js
+│   │   ├── askEdenService.js
+│   │   ├── pilotService.js
+│   │   └── validationService.js
+│   ├── parsers/
+│   │   ├── tagParser.js
+│   │   ├── narrativeParser.js
+│   │   ├── choiceParser.js
+│   │   └── metadataParser.js
+│   ├── context/
+│   │   ├── AppContext.jsx
+│   │   ├── StoryContext.jsx
+│   │   ├── ModelContext.jsx
+│   │   └── ProgressionContext.jsx
+│   ├── screens/
+│   │   ├── HFTokenScreen.jsx
+│   │   ├── ModelSelectionScreen.jsx
+│   │   ├── NovelSelectionScreen.jsx
+│   │   ├── GenrePickerScreen.jsx
+│   │   ├── StoryScreen.jsx
+│   │   ├── SettingsScreen.jsx
+│   │   ├── ChapterHistoryScreen.jsx
+│   │   └── TimelineBranchScreen.jsx
+│   ├── panels/
+│   │   ├── CharacterPanel.jsx
+│   │   ├── StatusPanel.jsx
+│   │   ├── WorldPanel.jsx
+│   │   ├── InventoryPanel.jsx
+│   │   └── AskEdenPanel.jsx
+│   ├── overlays/
+│   │   ├── LevelUpOverlay.jsx
+│   │   ├── SkillTreeOverlay.jsx
+│   │   └── StatAllocationOverlay.jsx
+│   └── components/
+│       ├── chat/
+│       │   ├── MessageBubble.jsx
+│       │   ├── NarratorBubble.jsx
+│       │   ├── TypingIndicator.jsx
+│       │   └── CharacterAvatar.jsx
+│       ├── choice/
+│       │   ├── ChoiceButton.jsx
+│       │   └── CustomActionInput.jsx
+│       ├── progression/
+│       │   ├── SkillCard.jsx
+│       │   ├── StatBar.jsx
+│       │   └── RankBadge.jsx
+│       └── common/
+│           ├── LoadingOverlay.jsx
+│           ├── GenreBadge.jsx
+│           ├── ConnectionChip.jsx
+│           └── AnimatedPanel.jsx
+└── presets/
+├── genre/
+├── progression/
+├── ui/
+├── combat/
+├── world/
+├── character/
+├── orchestration/
+├── memory/
+├── interaction/
+├── formatting/
+├── ask_eden/
+├── relationship/
+├── environment/
+├── runtime/
+├── dialogue/
+├── pilot/
+├── chapter/
+├── timeline/
+├── validation/
+├── sync/
+├── asset/
+└── status/
+==================================================
+PACKAGE.JSON — EXACT DEPENDENCIES
+{
+"name": "eden-novel",
+"version": "1.0.0",
+"private": true,
+"scripts": {
+"dev": "vite",
+"build": "vite build",
+"preview": "vite preview"
+},
+"dependencies": {
+"react": "^18.2.0",
+"react-dom": "^18.2.0",
+"react-router-dom": "^6.20.0",
+"dexie": "^3.2.4",
+"dexie-react-hooks": "^1.1.7",
+"framer-motion": "^10.16.0",
+"lucide-react": "^0.294.0",
+"uuid": "^9.0.0",
+"date-fns": "^2.30.0"
+},
+"devDependencies": {
+"@vitejs/plugin-react": "^4.2.0",
+"vite": "^5.0.0",
+"tailwindcss": "^3.3.0",
+"autoprefixer": "^10.4.16",
+"postcss": "^8.4.31"
+}
+}
+==================================================
+CAPACITOR CONFIG — CREATE THIS FILE
+capacitor.config.json:
+{
+"appId": "com.edennovel.app",
+"appName": "Eden Novel",
+"webDir": "dist",
+"server": {
+"androidScheme": "https"
+},
+"android": {
+"allowMixedContent": true
+}
+}
+==================================================
+HUGGINGFACE API — COMPLETE IMPLEMENTATION
+FILE: src/services/modelService.js
+const BASE_URL = 'https://router.huggingface.co/v1';
+class ModelService {
+constructor() {
+this.hfToken = localStorage.getItem('hf_token') || '';
+this.selectedModel = localStorage.getItem('selected_model') || '';
+this.isConnected = false;
+this.availableModels = [];
+this.listeners = [];
+}
+saveToken(token) {
+this.hfToken = token.trim();
+localStorage.setItem('hf_token', this.hfToken);
+this.notifyListeners();
+}
+selectModel(modelId) {
+this.selectedModel = modelId;
+localStorage.setItem('selected_model', modelId);
+this.notifyListeners();
+}
+addListener(fn) { this.listeners.push(fn); }
+removeListener(fn) { this.listeners = this.listeners.filter(l => l !== fn); }
+notifyListeners() { this.listeners.forEach(fn => fn()); }
+async testConnection() {
+if (!this.hfToken) {
+this.isConnected = false;
+this.notifyListeners();
+return { success: false, error: 'No token set.' };
+}
+try {
+const res = await fetch(${BASE_URL}/models, {
+headers: { Authorization: Bearer ${this.hfToken} },
+signal: AbortSignal.timeout(10000),
+});
+if (res.ok) {
+const data = await res.json();
+this.availableModels = data.data || [];
+this.isConnected = true;
+this.notifyListeners();
+return { success: true, models: this.availableModels };
+} else if (res.status === 401) {
+this.isConnected = false;
+this.notifyListeners();
+return { success: false, error: 'Invalid token. Check your HuggingFace token.' };
+}
+this.isConnected = false;
+this.notifyListeners();
+return { success: false, error: HTTP ${res.status} };
+} catch (e) {
+this.isConnected = false;
+this.notifyListeners();
+return { success: false, error: Cannot reach HuggingFace: ${e.message} };
+}
+}
+async *generateStream(systemPrompt, userPrompt, { maxTokens = 600, temperature = 0.7 } = {}) {
+if (!this.hfToken) throw new Error('No HF token set.');
+if (!this.selectedModel) throw new Error('No model selected.');
+const res = await fetch(`${BASE_URL}/chat/completions`, {
+  method: 'POST',
+  headers: {
+    Authorization: `Bearer ${this.hfToken}`,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    model: this.selectedModel,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt },
+    ],
+    max_tokens: maxTokens,
+    temperature,
+    top_p: 0.9,
+    stream: true,
+  }),
+});
+
+if (res.status === 401) throw new Error('Invalid HuggingFace token. Update in Settings.');
+if (res.status === 429) throw new Error('Rate limit reached. Wait a moment and retry.');
+if (!res.ok) throw new Error(`HF API error: ${res.status}`);
+
+const reader = res.body.getReader();
+const decoder = new TextDecoder();
+let buffer = '';
+
+while (true) {
+  const { done, value } = await reader.read();
+  if (done) break;
+  buffer += decoder.decode(value, { stream: true });
+  const lines = buffer.split('\n');
+  buffer = lines.pop();
+  for (const line of lines) {
+    if (line.startsWith('data: ')) {
+      const jsonStr = line.slice(6).trim();
+      if (!jsonStr || jsonStr === '[DONE]') continue;
+      try {
+        const data = JSON.parse(jsonStr);
+        const content = data.choices?.[0]?.delta?.content;
+        if (content) yield content;
+      } catch (_) {}
+    }
+  }
+}
+}
+async generateText(systemPrompt, userPrompt, { maxTokens = 400, temperature = 0.7 } = {}) {
+if (!this.hfToken) throw new Error('No HF token.');
+if (!this.selectedModel) throw new Error('No model selected.');
+const res = await fetch(`${BASE_URL}/chat/completions`, {
+  method: 'POST',
+  headers: {
+    Authorization: `Bearer ${this.hfToken}`,
+    'Content-Type': 'application/json',
+  },
+  body: JSON.stringify({
+    model: this.selectedModel,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userPrompt },
+    ],
+    max_tokens: maxTokens,
+    temperature,
+    stream: false,
+  }),
+});
+
+if (res.status === 401) throw new Error('Invalid token.');
+if (res.status === 429) throw new Error('Rate limit. Please wait.');
+if (!res.ok) throw new Error(`HF error: ${res.status}`);
+
+const data = await res.json();
+return data.choices?.[0]?.message?.content || '';
+}
+}
+export const modelService = new ModelService();
+==================================================
+RECOMMENDED MODELS LIST
+FILE: src/core/constants.js — include this list:
+export const RECOMMENDED_MODELS = [
+{ id: 'meta-llama/Llama-3.3-70B-Instruct', label: 'Llama 3.3 70B', description: 'Best quality for long stories', speed: 'Medium', quality: 'Excellent', provider: 'Together.ai' },
+{ id: 'meta-llama/Llama-3.1-8B-Instruct', label: 'Llama 3.1 8B', description: 'Fast generation, good quality', speed: 'Fast', quality: 'Good', provider: 'HF Inference' },
+{ id: 'google/gemma-3-27b-it', label: 'Gemma 3 27B', description: 'Strong narrative coherence', speed: 'Medium', quality: 'Very Good', provider: 'HF Inference' },
+{ id: 'google/gemma-4-31B-it:together', label: 'Gemma 4 31B', description: 'Latest Google model', speed: 'Medium', quality: 'Excellent', provider: 'Together.ai' },
+{ id: 'Qwen/Qwen2.5-72B-Instruct', label: 'Qwen 2.5 72B', description: 'Best for cultivation and isekai genres', speed: 'Medium', quality: 'Excellent', provider: 'Together.ai' },
+{ id: 'deepseek-ai/DeepSeek-V3-0324:together', label: 'DeepSeek V3', description: 'Best for very long stories', speed: 'Medium', quality: 'Excellent', provider: 'Together.ai' },
+{ id: 'mistralai/Mistral-7B-Instruct-v0.3', label: 'Mistral 7B', description: 'Lightweight and very fast', speed: 'Very Fast', quality: 'Good', provider: 'HF Inference' },
+{ id: 'mistralai/Mixtral-8x7B-Instruct-v0.1', label: 'Mixtral 8x7B', description: 'Balanced speed and quality', speed: 'Fast', quality: 'Very Good', provider: 'HF Inference' },
+];
+==================================================
+INDEXEDDB SCHEMA — DEXIE.JS
+FILE: src/database/db.js
+import Dexie from 'dexie';
+export const db = new Dexie('EdenNovelDB');
+db.version(1).stores({
+novels: '++id, title, genre, created_at, last_played_at, active_timeline_id, mc_portrait_path, total_chapters, story_seed',
+chapters: '++id, novel_id, timeline_id, chapter_number, title, summary, created_at, character_snapshot_json, world_snapshot_json',
+scenes: '++id, chapter_id, novel_id, timeline_id, scene_number, raw_output, parsed_bubbles_json, interaction_mode, metadata_json, created_at',
+characters: '++id, novel_id, internal_uid, display_name, portrait_path, bubble_color, status, gender, role, metadata_json, first_appeared_chapter, created_at',
+character_relationships: '++id, novel_id, character_a_uid, character_b_uid, relationship_type, value, description, updated_at',
+world_state: '++id, &novel_id, state_json, updated_at',
+progression_data: '++id, novel_id, character_uid, level, rank, stats_json, unspent_points, active_path, paths_json, updated_at',
+skill_registry: '++id, novel_id, character_uid, skill_name, skill_description, skill_effects_json, rarity, evolution_hint, is_active, unlocked_at',
+skill_tree_nodes: '++id, novel_id, character_uid, node_name, parent_node_id, path_name, is_unlocked, is_hidden, required_level, genre',
+timelines: '++id, novel_id, parent_timeline_id, branch_point_chapter, branch_label, created_at, is_active',
+memories: '++id, novel_id, timeline_id, content, relevance_tags, importance_score, archived_at',
+inventory: '++id, novel_id, character_uid, items_json, currency, currency_label, updated_at',
+presets_registry: '++id, preset_name, preset_path, category, version, is_loaded, loaded_at',
+});
+export default db;
+==================================================
+HF TOKEN SCREEN
+FILE: src/screens/HFTokenScreen.jsx
+Full screen shown when no token is saved.
+Dark background (#0a0a1a).
+Center column layout.
+Components from top to bottom:
+
+Large icon (BookOpen from lucide-react, size 80, blue color)
+"Eden Novel" title (white, text-4xl, font-bold)
+"AI Narrative Engine" subtitle (gray-400)
+48px gap
+Token input field:
+type="password"
+placeholder="Paste your HuggingFace token (hf_...)"
+dark background, rounded-xl border border-gray-700
+key icon prefix
+full width
+"Get your free token at huggingface.co/settings/tokens" small text (gray-500)
+24px gap
+"Test and Connect" button (full width, blue-700 bg, rounded-xl, py-4)
+Loading spinner during connection test
+Status message box:
+green border + text if success
+red border + text if error
+shows exact error message from API
+Expandable "How to get a free HF token" section
+Expandable "What does this cost?" section
+Free tier: generous daily limit
+Paid: approximately $0.30 per complete 100-chapter story
+
+On success: navigate to /model-selection
+==================================================
+MODEL SELECTION SCREEN
+FILE: src/screens/ModelSelectionScreen.jsx
+Shown after token verified. Also reachable from Settings.
+AppBar: "Select AI Model" with refresh button.
+Two sections:
+SECTION 1 — Recommended Models:
+
+Label: "Recommended Models" (bold white text)
+Horizontal scroll row of model cards
+Each card shows: model label, provider chip, speed label, quality label
+Tap to select (highlighted blue border)
+Selected checkmark icon
+
+SECTION 2 — All Available Models:
+
+Label: "All Available Models from your HF account"
+Vertical list of all models from GET /v1/models
+Each row: model ID text, tap to select
+If /v1/models returns empty: show message "Using recommended models list"
+
+Bottom bar:
+
+"Use [selected model name]" button (full width, blue)
+Disabled until a model is selected
+
+On confirm: save to localStorage, navigate to /novels
+==================================================
+GENRE SYSTEM — ALL 20 GENRES
+FILE: src/core/constants.js — include full genre definitions:
+export const GENRES = [
+{ id: 'zombie', name: 'Zombie Apocalypse', icon: '🧟', description: 'Survive the undead outbreak', color: '#4a1942' },
+{ id: 'cultivation', name: 'Cultivation', icon: '⚡', description: 'Rise through spiritual realms', color: '#1a3a4a' },
+{ id: 'school', name: 'School Life', icon: '🏫', description: 'Navigate academic drama', color: '#1a4a2a' },
+{ id: 'cyberpunk', name: 'Cyberpunk', icon: '🤖', description: 'Neon cities and neural implants', color: '#1a1a4a' },
+{ id: 'fantasy', name: 'Fantasy', icon: '🐉', description: 'Magic kingdoms and ancient quests', color: '#3a1a4a' },
+{ id: 'mafia', name: 'Mafia', icon: '🔫', description: 'Power, loyalty, and betrayal', color: '#2a1a1a' },
+{ id: 'romance', name: 'Romance', icon: '💕', description: 'Emotional bonds and relationships', color: '#4a1a2a' },
+{ id: 'horror', name: 'Horror', icon: '👻', description: 'Fear, suspense, and the unknown', color: '#1a1a1a' },
+{ id: 'detective', name: 'Detective', icon: '🔍', description: 'Solve mysteries and catch criminals', color: '#2a2a1a' },
+{ id: 'space_scifi', name: 'Space Sci-Fi', icon: '🚀', description: 'Explore the cosmos', color: '#0a1a3a' },
+{ id: 'military_war', name: 'Military', icon: '⚔️', description: 'Tactics, duty, and sacrifice', color: '#1a2a1a' },
+{ id: 'apocalypse', name: 'Apocalypse', icon: '🌋', description: 'Civilisation has collapsed', color: '#3a2a1a' },
+{ id: 'historical', name: 'Historical', icon: '🏰', description: 'Ancient empires and court politics', color: '#2a1a0a' },
+{ id: 'survival', name: 'Survival', icon: '🌲', description: 'Endure the wilderness', color: '#0a2a1a' },
+{ id: 'superpower', name: 'Superpower', icon: '⚡', description: 'Extraordinary abilities and factions', color: '#2a0a3a' },
+{ id: 'isekai', name: 'Isekai', icon: '🌀', description: 'Transported to another world', color: '#1a0a3a' },
+{ id: 'vampire', name: 'Vampire', icon: '🧛', description: 'Bloodlines and supernatural society', color: '#2a0a0a' },
+{ id: 'slice_of_life', name: 'Slice of Life', icon: '☕', description: 'Quiet moments and real connections', color: '#1a2a2a' },
+{ id: 'thriller', name: 'Thriller', icon: '🎯', description: 'Tension, pursuit, and danger', color: '#1a1a2a' },
+{ id: 'crime_noir', name: 'Crime Noir', icon: '🕵️', description: 'Dark streets and moral ambiguity', color: '#0a0a1a' },
+];
+==================================================
+GENRE STAT SETS — ALL 20 GENRES
+FILE: src/core/genreStats.js
+export const GENRE_STATS = {
+zombie:        ['Core Level','Mutation Stability','Infection Evolution','Survival Rank','Biomass Adaptation','Combat Instinct','Scavenging'],
+cultivation:   ['Realm Level','Spiritual Root Purity','Dao Comprehension','Sect Rank','Artifact Proficiency','Qi Density','Mental Fortitude'],
+school:        ['Reputation','Intelligence','Athletic Ability','Social Influence','Club Rank','Academic Score','Leadership'],
+cyberpunk:     ['Neural Sync','Implant Stability','Hacking Skill','Threat Rating','Corporate Influence','Reflex Speed','Black Market Rep'],
+fantasy:       ['Mana Capacity','Swordsmanship','Blessing Rank','Guild Reputation','Elemental Affinity','Magic Control','Endurance'],
+mafia:         ['Influence','Street Cred','Loyalty Rating','Territory Control','Fear Rating','Negotiation','Combat Skill'],
+romance:       ['Trust','Emotional Bond','Relationship Stage','Intimacy Progression','Emotional Stability','Charisma','Empathy'],
+horror:        ['Sanity','Fear Resistance','Survival Instinct','Occult Knowledge','Stealth','Endurance','Perception'],
+detective:     ['Deduction','Evidence Gathering','Network Contacts','Intimidation','Observation','Case Reputation','Legal Knowledge'],
+space_scifi:   ['Neural Interface','Piloting','Engineering Skill','Combat Training','Alien Language','Rank','Exploration Points'],
+military_war:  ['Combat Rank','Tactical Skill','Unit Loyalty','Battlefield Experience','Command Authority','Endurance','Morale'],
+apocalypse:    ['Survival Rank','Group Loyalty','Resource Management','Combat Level','Fortification Skill','Leadership','Endurance'],
+historical:    ['Nobility Rank','Political Influence','Combat Mastery','Court Reputation','Wealth','Loyalty','Strategic Mind'],
+survival:      ['Endurance','Foraging','Crafting','Navigation','Fire Mastery','Hunting','Shelter Building'],
+superpower:    ['Power Level','Control Mastery','Threat Class','Hero Rank','Public Reputation','Combat Score','Stamina'],
+isekai:        ['Adventurer Rank','Magic Proficiency','World Adaptation','Party Reputation','Blessing Level','Combat Level','Charisma'],
+vampire:       ['Blood Rank','Bloodline Purity','Dominion','Age Power','Sunlight Resistance','Influence','Feeding Control'],
+slice_of_life: ['Social Bonds','Life Experience','Happiness','Skill Mastery','Reputation','Relationships','Personal Growth'],
+thriller:      ['Threat Assessment','Survival Instinct','Network Trust','Deception','Combat Readiness','Intelligence','Endurance'],
+crime_noir:    ['Street Reputation','Case Closed Count','Police Heat','Underworld Trust','Combat Skill','Deduction','Contacts'],
+};
+export const SKILL_FALLBACKS = {
+zombie:        ['Survivor's Instinct','Mutation Sense','Blood Trail','Iron Stomach','Scavenger Eye','Dead Silence','Bone Armor'],
+cultivation:   ['Qi Spiral','Iron Body','Dragon Breath','Cloud Step','Dao Eye','Thunder Palm','Void Sense'],
+school:        ['Study Focus','Social Read','Crowd Control','Iron Will','Silent Influence','Quick Study','Pressure Immunity'],
+cyberpunk:     ['Ghost Protocol','Neural Spike','Data Burn','Reflex Boost','System Crack','Chrome Step','Signal Jam'],
+fantasy:       ['Mana Pulse','Blade Aura','Stone Skin','Wind Step','Spirit Sight','Fire Breath','Shadow Cloak'],
+mafia:         ['Street Sense','Iron Nerve','Shadow Deal','Loyalty Oath','Fear Aura','Quick Draw','Network Eyes'],
+romance:       ['Empathy Surge','Trust Shield','Emotional Read','Comfort Aura','Bond Seal','Heart Sense','Calm Presence'],
+horror:        ['Sanity Wall','Fear Feed','Dark Step','Whisper Sense','Void Touch','Pale Aura','Blood Chill'],
+detective:     ['Clue Sight','Logic Chain','Network Tap','Pressure Read','Evidence Lock','Shadow Track','Mind Palace'],
+space_scifi:   ['Reflex Implant','Neural Map','Zero-G Adapt','Shield Sync','Scan Protocol','Void Step','Pulse Strike'],
+military_war:  ['Battle Sense','Iron Discipline','Cover Fire','Tactical Eye','Endurance Wall','Command Voice','Wound Resist'],
+apocalypse:    ['Resource Sense','Group Bond','Fortify','Last Stand','Scavenger','Rally','Threat Read'],
+historical:    ['Noble Bearing','Steel Nerve','Court Sense','Battle Cry','Tactical Mind','Loyalty Bond','Honor Shield'],
+survival:      ['Wild Sense','Endure','Craft Master','Path Find','Fire Soul','Hunt Eye','Shelter Mind'],
+superpower:    ['Power Surge','Control Lock','Threat Sense','Hero Aura','Crowd Read','Speed Burst','Shield Wall'],
+isekai:        ['World Adapt','Magic Eye','Rank Surge','Blessing Touch','Combat Read','Charm Aura','Guide Sense'],
+vampire:       ['Blood Sight','Dominion Wave','Night Step','Thrall Bond','Age Power','Sun Resist','Feed Control'],
+slice_of_life: ['Bond Sense','Life Read','Happiness Aura','Skill Flow','Rep Build','Relation Lock','Growth Eye'],
+thriller:      ['Threat Sense','Survival Lock','Network Read','Deception Aura','Combat Edge','Intel Flow','Endure Wall'],
+crime_noir:    ['Street Eye','Case Lock','Heat Sense','Trust Build','Combat Read','Deduce Flow','Contact Web'],
+};
+==================================================
+NARRATIVE TAG SYSTEM — ALL TAGS
+FILE: src/parsers/tagParser.js
+Parse all of these tags from AI output. Strip them before display. Update state.
+/scene_start/          → clear bubble queue, start new scene
+/scene_end/            → end scene, trigger post-processing
+/location:Name/        → update current location in world state
+/location_change:Name/ → alias for location tag
+/interaction_mode:cinematic/  → hide input, show tap-to-continue
+/interaction_mode:decision/   → show choice buttons
+/interaction_mode:roleplay/   → show text input field
+/interaction_mode:passive/    → no input, auto-advance bubbles
+/speaker_uid:char_014/        → tag next line with character UID
+/new_character:Name:gender:role/ → create character, assign portrait
+/choice/ Choice text          → collect as choice button
+/level_up:true/               → queue level-up overlay after scene
+/character_update:uid:field:val/ → update character metadata
+/chapter_end:true/            → trigger chapter generation
+/pilot_pause:reason/          → pause pilot mode with message
+/emotion:angry/               → tag emotional state
+/pause:1500/                  → delay 1500ms before next bubble
+/bold/ text /endbold/     → bold formatting in bubble
+/italic/ text /enditalic/ → italic formatting
+/whisper/ text /endwhisper/ → faded small text style
+/thought/ text /endthought/ → italic monologue style
+/relationship_update:uid:type:val/ → update relationship value
+/skill_unlock:SkillName/      → trigger skill unlock notification
+/world_event:EventName/       → log to world events
+/faction_change:Name:val/     → update faction standing
+/time_skip:3 hours later/     → show centered time-skip banner
+/arc_complete:ArcName/        → log arc, trigger chapter end
+/character_death:uid/         → set character status dead
+/inventory_add:item:qty/      → add item to inventory
+/inventory_remove:item:qty/   → remove item from inventory
+Unknown tags: console.warn and skip. Never crash.
+==================================================
+STORY SCREEN — FULL REQUIREMENTS
+FILE: src/screens/StoryScreen.jsx
+LAYOUT (mobile-first, full height):
+
+Top bar (fixed):
+Left: hamburger menu or back button
+Center: current chapter name
+Right: Pilot Mode toggle button (pulsing blue when active)
+Middle: scrollable message bubble list (flex-1, overflow-y-auto)
+Auto-scrolls to bottom on new bubble
+Each bubble appears with animation (slide up + fade in)
+300ms default delay between bubbles
+Bottom: interaction area (changes based on mode)
+CINEMATIC: "Tap anywhere to continue" faint text
+PASSIVE: nothing shown
+DECISION: animated choice button panel slides up from bottom
+ROLEPLAY: text input + send button, keyboard-aware
+Bottom navigation tab bar:
+Characters | Status | World | Ask Eden
+Each tab opens corresponding panel as slide-up sheet
+
+MESSAGE BUBBLE (MessageBubble.jsx):
+
+Character avatar (CircleAvatar with portrait image)
+Character name label (small, above bubble, character's assigned color)
+Rounded bubble container (left-aligned)
+Text content with inline formatting (bold, italic, whisper, thought)
+Typing animation (three bouncing dots) appears before text
+Smooth entrance animation (framer-motion: y: 20 → 0, opacity: 0 → 1)
+
+NARRATOR BUBBLE (NarratorBubble.jsx):
+
+Full width gray-800 container
+Italic text
+No avatar
+Slightly transparent background
+
+USER ACTION BUBBLE:
+
+Right-aligned
+Different color (blue-900)
+Label: "You"
+
+STREAMING:
+
+As tokens arrive from HF API, append to current bubble text in real time
+Text appears character by character
+Do not wait for full response before showing
+
+==================================================
+LEVEL UP OVERLAY — CINEMATIC
+FILE: src/overlays/LevelUpOverlay.jsx
+Full-screen overlay using fixed positioning covering entire viewport.
+Uses framer-motion for all animations.
+Z-index: 9999 (on top of everything).
+ANIMATION SEQUENCE:
+
+Dark overlay fades in (opacity 0 to 0.95, duration 0.3s)
+"LEVEL UP" text: scale 0 to 1 with spring animation, slides from top
+Rank text fades in: "{rank_before} → {rank_after}" in amber color
+Divider line animates width 0 to 100%
+Stat increase rows: stagger animation, each slides from left 0.15s apart
+Each row: "+X StatName" in green (#4CAF50)
+"Unlocked Skill:" label fades in
+Skill card slides up from below with purple glow box-shadow
+Stat allocation section fades in
+Three bonus choice buttons slide up staggered
+"Confirm" button pulses (scale 1 to 1.05, repeat)
+
+SKILL CARD STYLES by rarity:
+
+common: gray border (#6b7280)
+rare: blue border (#3b82f6)
+epic: purple border (#8b5cf6)
+legendary: animated gold gradient border using CSS animation
+
+STAT ALLOCATION:
+
+"X points remaining" counter at top
+One row per genre stat: [StatName] [─] [value] [+]
+
+
+and − buttons adjust value
+
+
+Running total enforced — cannot exceed available points
+Real-time update of remaining counter
+
+BONUS CHOICE:
+
+Three buttons side by side or stacked
+Tap to select (highlighted border)
+Must select one before Confirm activates
+
+CONFIRM:
+
+Saves all changes to IndexedDB
+Closes overlay
+Resumes story
+
+==================================================
+PILOT MODE
+FILE: src/services/pilotService.js
+When Pilot Mode is active and decision mode appears:
+async function makePilotDecision(choices, storyContext) {
+const systemPrompt = presetManager.getPreset('pilot_autopilot_decision');
+const userPrompt = `
+Genre: ${storyContext.genre}
+Current arc: ${storyContext.currentArc}
+MC emotional state: ${storyContext.emotionalState}
+Recent events: ${storyContext.recentScenes}
+Character motivations: ${storyContext.mcTraits}
+Choices:
+${choices.map((c, i) => `${i + 1}. ${c}`).join('\n')}
+
+Output ONLY a single digit (1 through ${choices.length}). Nothing else.
+`;
+const response = await modelService.generateText(systemPrompt, userPrompt, { maxTokens: 5 });
+const digit = response.trim().match(/[1-9]/)?.[0];
+const index = digit ? parseInt(digit) - 1 : 0;
+return Math.min(index, choices.length - 1);
+}
+NEVER use Math.random() for pilot decisions. Always query the model.
+AUTO-PAUSE on these tags:
+/pilot_pause:major_death/       → show "A character has died. Resume Pilot Mode?"
+/pilot_pause:moral_dilemma/     → show "Major moral decision. Take control?"
+/pilot_pause:relationship_turn/ → show "Relationship turning point. Resume Pilot?"
+/pilot_pause:branch_event/      → show "Story branch detected. Take control?"
+==================================================
+ASK EDEN PANEL
+FILE: src/panels/AskEdenPanel.jsx
+Slide-up panel from bottom navigation.
+Dark themed chat interface.
+Non-streaming responses (simpler UX for Q&A).
+System prompt: ask_eden_core.preset + ask_eden_system_explainer.preset
+User prompt includes: chapter summaries + character data + world state + user question
+Eden cannot roleplay. Eden cannot change story state.
+Eden only explains what has already happened.
+==================================================
+CHARACTER PANEL
+FILE: src/panels/CharacterPanel.jsx
+CRITICAL: Load ONLY characters from current active novel_id.
+Reload completely when switching novels.
+Character list sorted: alive first, then by first_appeared_chapter.
+Each item: portrait circle + name + colored status badge + relationship bar.
+Tap to expand detail view:
+Universal fields: portrait, name, nickname, age, status, affiliation,
+relationship bar (−100 red to +100 green), traits chips, first appeared.
+Genre-specific fields from metadata object.
+Render ALL metadata keys dynamically (iterate over object keys).
+Unknown AI-added fields display as "Key: Value".
+==================================================
+SETTINGS SCREEN
+FILE: src/screens/SettingsScreen.jsx
+Section: AI Connection
+
+Current token (masked: hf_xxx...xxx) with Edit button
+Current model with Change button
+Test Connection button → shows green/red result + response time in ms
+Connection status chip
+
+Section: Story Settings
+
+Bubble delay: Slow 600ms / Normal 300ms / Fast 100ms (radio buttons)
+Auto-chapter every: 5 / 10 / 15 / 20 scenes
+Max tokens per scene: slider 300 to 1000
+Temperature: slider 0.5 to 1.0
+Pilot mode sensitivity: Sensitive / Normal / Relaxed
+
+Section: Appearance
+
+Theme: Dark / AMOLED Black / Light
+Text size: Small / Medium / Large
+
+Section: Data
+
+Storage used (query IndexedDB size)
+Export story as JSON button
+Clear current story (confirmation required)
+Clear all data (type DELETE to confirm)
+
+Section: About
+
+Version: Eden Novel v1.0.0
+Cost info: ~$0.30 per 100-chapter story
+
+Section: Packaging Info
+
+"Export for Android" expandable section with instructions:
+"1. Download this project from Replit
+2. Install: npm install @capacitor/core @capacitor/cli @capacitor/android
+3. Run: npm run build
+4. Run: npx cap add android
+5. Run: npx cap copy android
+6. Run: npx cap open android
+7. In Android Studio: Build → Generate Signed APK"
+
+==================================================
+WORLD STATE SCHEMA
+Stored per novel in IndexedDB world_state table as JSON string.
+{
+"genre": "zombie",
+"active_novel_id": "novel_001",
+"active_timeline_id": "timeline_001",
+"current_chapter": 3,
+"current_scene": 12,
+"scene_count_since_chapter": 7,
+"current_location": "loc_001",
+"current_arc": "Escape from quarantine zone",
+"time_of_day": "Night",
+"day_number": 14,
+"weather": "Heavy rain",
+"allowed_fields": ["infection_status","survival_role","combat_rating","mutation_level"],
+"forbidden_fields": ["cultivation_rank","mana_core","sect_rank","school_grade"],
+"enabled_systems": ["leveling","infection","survival_resources","relationships"],
+"established_locations": [],
+"active_factions": [],
+"world_events": [],
+"emotional_state": "tense",
+"narrative_pacing": "escalating",
+"pilot_mode_active": false,
+"progression_state": {
+"current_level": 1,
+"current_rank": "Bronze Rank I",
+"unspent_points": 0,
+"active_path": "",
+"stats": {}
+},
+"active_character_uids": []
+}
+==================================================
+PRESET SYSTEM
+FILE: src/services/presetManager.js
+Presets are JavaScript objects exported from .js files in the presets/ folder.
+Each preset file exports a default string (the instruction text).
+PresetManager imports them and provides stackPresets([names]) method.
+Example preset file structure:
+presets/genre/zombie_genre.js exports:
+export default PRESET: zombie_genre PURPOSE: Governs zombie apocalypse story generation rules STATUS: EMPTY — paste zombie genre instructions here;
+PresetManager:
+class PresetManager {
+constructor() { this.presets = {}; }
+async loadAll() { /* dynamic import all preset files */ }
+stackPresets(names) { return names.map(n => this.presets[n] || '').join('\n---\n'); }
+getPreset(name) { return this.presets[name] || ''; }
+}
+==================================================
+ALL PRESET FILES — CREATE ALL 265+
+Create every file listed below inside presets/ folder.
+Every file exports a default string with the header template.
+No file may be skipped.
+presets/genre/ — 23 files:
+zombie_genre.js, cultivation_genre.js, school_genre.js, cyberpunk_genre.js,
+fantasy_genre.js, mafia_genre.js, romance_genre.js, horror_genre.js,
+detective_genre.js, space_scifi_genre.js, military_war_genre.js,
+apocalypse_genre.js, historical_genre.js, survival_genre.js,
+superpower_genre.js, isekai_genre.js, vampire_genre.js,
+slice_of_life_genre.js, thriller_genre.js, crime_noir_genre.js,
+genre_selection.js, genre_pack_validation.js, world_state_schema.js
+presets/progression/ — 24 files:
+leveling_system.js, skill_tree.js, ai_skill_generation.js,
+progression_balance.js, stat_growth.js, hidden_evolution.js,
+point_allocation.js, rank_system.js, class_system.js, evolution_system.js,
+relationship_progression.js, reputation_progression.js, zombie_progression.js,
+school_progression.js, fantasy_progression.js, cyberpunk_progression.js,
+romance_progression.js, cultivation_progression.js, military_progression.js,
+isekai_progression.js, universal_progression_logic.js,
+progression_trigger_detection.js, hidden_progression_paths.js,
+procedural_skill_tree.js
+presets/ui/ — 17 files:
+level_up_screen.js, skill_tree_ui.js, stat_allocation_ui.js,
+cinematic_overlay.js, messenger_bubble_ui.js, character_panel_ui.js,
+world_panel_ui.js, status_panel_ui.js, inventory_ui.js,
+chapter_history_ui.js, novel_select_ui.js, ask_eden_ui.js,
+skill_card_ui.js, progression_bar_ui.js, timeline_branch_ui.js,
+genre_picker_ui.js, hf_setup_ui.js
+presets/combat/ — 13 files:
+combat_scene.js, battle_flow.js, attack_sequence.js, tactical_moment.js,
+group_combat.js, boss_encounter.js, stealth_combat.js, magical_combat.js,
+cyberpunk_combat.js, zombie_combat.js, survival_combat.js,
+combat_outcome.js, injury_system.js
+presets/world/ — 13 files:
+procedural_lore_expansion.js, dynamic_world_evolution.js,
+environment_generation.js, location_naming.js, world_state_persistence.js,
+faction_system.js, political_system.js, economy_currency.js,
+npc_schedule.js, world_event_generator.js, time_progression.js,
+disaster_event.js, war_state.js
+presets/character/ — 17 files:
+character_metadata_expansion.js, emotional_continuity.js,
+relationship_update.js, character_introduction.js, character_exit_death.js,
+character_relationship_update.js, character_status_update.js,
+character_lore_generator.js, character_portrait_assignment.js,
+dynamic_character_creation.js, dynamic_label_generation.js,
+character_encyclopedia.js, character_uid_mapping.js, companion_system.js,
+villain_behavior.js, crowd_npc.js, mc_status.js
+presets/orchestration/ — 15 files:
+orchestration_core.js, context_builder.js, token_optimization.js,
+world_state_reader.js, preset_stacking.js, event_scheduling.js,
+narrative_controller.js, scene_mode_selector.js, branch_tracker.js,
+output_validator.js, parser_repair.js, pilot_mode_controller.js,
+autopilot_decision_logic.js, level_up_trigger.js, skill_unlock_trigger.js
+presets/memory/ — 11 files:
+story_compression.js, long_term_archive.js, memory_retrieval.js,
+relevant_memory_injection.js, retrieval_query.js,
+narrative_state_validation.js, prompt_boundary_protection.js,
+memory_conflict_resolver.js, context_window_budget.js,
+short_term_cache.js, chapter_state_snapshot.js
+presets/interaction/ — 13 files:
+decision_mode.js, open_roleplay_mode.js, cinematic_mode.js,
+passive_dialogue_mode.js, combat_interaction.js, negotiation_interaction.js,
+romance_interaction.js, betrayal_moment.js, emotional_breakdown.js,
+flashback_scene.js, time_skip.js, villain_pov.js, group_conversation.js
+presets/formatting/ — 13 files:
+structured_output_formatting.js, ui_tag_output.js,
+hidden_metadata_output.js, message_bubble_formatting.js,
+interaction_mode_output.js, button_choice_output.js,
+emotional_formatting.js, parser_safety_rules.js, anti_repetition.js,
+anti_ai_generic_dialogue.js, vulgar_mature_dialogue.js,
+dialogue_realism.js, cinematic_scene_formatting.js
+presets/ask_eden/ — 8 files:
+ask_eden_core.js, ask_eden_lore_explanation.js,
+ask_eden_character_summary.js, ask_eden_timeline_explanation.js,
+ask_eden_relationship_analysis.js, ask_eden_event_recap.js,
+ask_eden_world_explanation.js, ask_eden_system_explainer.js
+presets/relationship/ — 10 files:
+relationship_system.js, trust_system.js, romance_progression.js,
+rivalry_system.js, loyalty_system.js, faction_standing.js,
+relationship_panel.js, reputation_system.js, fear_system.js,
+hatred_tracking.js
+presets/environment/ — 11 files:
+environment_generation.js, place_name_generator.js,
+location_consistency.js, isekai_environment.js, zombie_environment.js,
+school_environment.js, cultivation_environment.js, cyberpunk_environment.js,
+fantasy_environment.js, survival_environment.js, atmospheric_description.js
+presets/runtime/ — 13 files:
+hf_inference_runtime.js, sqlite_persistence.js, mongodb_sync.js,
+cloud_sync.js, sync_conflict_resolution.js, preset_versioning.js,
+offline_runtime.js, session_recovery.js, save_restore.js,
+genre_asset_loader.js, asset_pool_assignment.js, model_loader.js,
+model_inference_config.js
+presets/dialogue/ — 11 files:
+multi_character_dialogue.js, speaker_selection.js, interruption_system.js,
+crowd_response.js, side_character_banter.js, companion_dialogue.js,
+antagonist_dialogue.js, whisper_system.js, internal_monologue.js,
+radio_chatter.js, negotiation_dialogue.js
+presets/pilot/ — 6 files:
+pilot_mode_core.js, pilot_autopilot_decision.js, pilot_pause_triggers.js,
+pilot_cinematic_continuation.js, pilot_character_autonomy.js,
+pilot_narrative_coherence.js
+presets/chapter/ — 9 files:
+chapter_generator.js, chapter_title.js, chapter_summary.js,
+chapter_bootstrap.js, story_initialization.js, chapter_continuation.js,
+narrative_pacing.js, arc_completion_detection.js, chapter_transition.js
+presets/timeline/ — 8 files:
+story_replay.js, read_only_replay.js, divergent_replay.js,
+timeline_branching.js, timeline_override.js, alternate_reality.js,
+canon_continuity.js, story_consistency_checker.js
+presets/validation/ — 7 files:
+output_validation.js, genre_pack_validation.js, world_state_validation.js,
+character_field_validation.js, metadata_integrity_check.js,
+schema_registry.js, malformed_output_repair.js
+presets/sync/ — 6 files:
+sqlite_write.js, mongodb_mirror.js, cross_device_sync.js,
+conflict_resolution.js, backup_recovery.js, restore_history.js
+presets/asset/ — 6 files:
+portrait_pool_loader.js, portrait_assignment_logic.js,
+genre_folder_scanner.js, random_portrait_selector.js,
+portrait_persistence.js, asset_integrity_check.js
+presets/status/ — 12 files:
+user_status_panel.js, world_status_panel.js, inventory_update.js,
+quest_objective.js, achievement_system.js, faction_control.js,
+infection_system.js, survival_resource.js, school_reputation.js,
+gang_territory.js, cultivation_realm_progression.js, political_influence.js
+TOTAL: 265+ preset files. Count after creating. Must exceed 265.
+==================================================
+FINAL BUILD INSTRUCTIONS
+
+Install all packages: npm install
+Create every file in the folder structure above
+Create all 265+ preset files as .js exports
+Implement full ModelService with streaming and non-streaming
+Implement full Dexie.js database with all 13 tables
+Build all screens: HFTokenScreen, ModelSelectionScreen, NovelSelectionScreen, GenrePickerScreen, StoryScreen, SettingsScreen, ChapterHistoryScreen, TimelineBranchScreen
+Build all panels: CharacterPanel, StatusPanel, WorldPanel, InventoryPanel, AskEdenPanel
+Build all overlays: LevelUpOverlay, SkillTreeOverlay, StatAllocationOverlay
+Build all components: MessageBubble, NarratorBubble, TypingIndicator, CharacterAvatar, ChoiceButton, CustomActionInput, SkillCard, StatBar, RankBadge
+Implement all parsers: tagParser, narrativeParser, choiceParser, metadataParser
+Implement all services: orchestrationService, pilotService, progressionService, memoryService, chapterService, novelService, askEdenService, validationService, portraitService, worldStateService
+Set up React Router with all routes
+Set up all React Context providers
+Create capacitor.config.json for Android packaging
+Ensure npm run build outputs to /dist folder
+Make UI mobile-first with dark anime aesthetic
+Test that streaming works — tokens appear live in bubbles
+Count preset files — must exceed 265
+Build everything. Do not stop. Do not ask questions. Complete the full implementation.

@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "2I0FTrShazyTLEPpK6_43"
+uri = "file://README.md"
+type = "text"
+title = "Eden Novel — README.md"

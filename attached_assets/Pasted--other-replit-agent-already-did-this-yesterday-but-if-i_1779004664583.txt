@@ -1,0 +1,1167 @@
+
+other replit agent already did this yesterday but if i use nova, no response is showing like its not working, no story, no anything, fix any issue and validate it like create a python or any file to test the connection and audit everything. then finally combine the how,md in the main folder and the how.md in the docs folder inside the artifact and make it "code.md" combinining everything explaining everyfile.
+once all this is done i want you to verify, test the nova API if its working and talking the chats, bubbles etc and update the how.md in the docs folder and as well as the readme.md make sure when nova is selected, run the nova api, not the grok vite API, that applies to all api providers
+# Replit Agent Prompt — Add Nova 2 Sonic (Amazon Bedrock) to Eden Novel
+
+---
+
+## CONTEXT
+
+Eden Novel is a fully client-side React + Vite + TypeScript app (no backend currently). It supports AI providers (HuggingFace, Grok, Gemini, OpenAI, Claude, DeepSeek) via `src/services/modelService.ts`. All AI calls are HTTP/SSE fetch requests made directly from the browser.
+
+**Amazon Nova 2 Sonic is different.** It uses a bidirectional WebSocket-based streaming API (`InvokeModelWithBidirectionalStream`) that cannot be called directly from the browser due to CORS and protocol constraints. We must add a small **Node.js backend server** alongside the Vite frontend to handle the Nova Sonic protocol.
+
+Auth uses a **Bedrock API key** (stored in Replit Secrets as `BEDROCK_API_KEY`) — **NO** `AWS_ACCESS_KEY_ID` or `AWS_SECRET_ACCESS_KEY` is needed. The key starts with `ABSK...` and is used as a Bearer token via the env var `AWS_BEARER_TOKEN_BEDROCK`.
+
+---
+
+## GOAL
+
+1. Add **"Nova by Amazon API"** to the provider menu in `ProviderSelectionScreen.tsx`
+2. Create a **backend server** (`nova-server.js`) that handles Nova 2 Sonic's bidirectional streaming using only the Bedrock API key (bearer token)
+3. When **Nova is selected**, use the Nova API — not Grok's or any other provider's
+4. Nova reads **NPC chat bubbles and MC chat bubbles aloud** (TTS) — no delay, no repeating
+5. Add a **Stop / Resume button** at the top-center of the chat in `StoryScreen.tsx`
+6. After all this is implemented and tested, **update `/docs/how.md`** and **`README.md`** to reflect Nova as a supported provider
+7. Verify the Nova API is working and talking correctly with the chat bubbles
+
+---
+
+## AUTH — BEDROCK API KEY (NO AWS IAM KEYS)
+
+Amazon Bedrock API keys let you authenticate API requests using a bearer token instead of AWS credentials. The key is passed as an `Authorization: Bearer <key>` HTTP header.
+
+**How to use in Node.js (the correct approach):**
+
+```javascript
+// Step 1: Store BEDROCK_API_KEY in Replit Secrets (not .env file)
+// Value: the key starting with ABSK... from the Amazon Bedrock console
+
+// Step 2: In server startup, set the recognized env var
+process.env.AWS_BEARER_TOKEN_BEDROCK = process.env.BEDROCK_API_KEY;
+
+// Step 3: Create the BedrockRuntimeClient — SDK picks up the bearer token automatically
+const { BedrockRuntimeClient } = require("@aws-sdk/client-bedrock-runtime");
+
+const bedrockClient = new BedrockRuntimeClient({
+  region: "us-east-1",
+  // No credentials: {} needed — the SDK reads AWS_BEARER_TOKEN_BEDROCK
+});
+```
+
+If the SDK does not automatically pick it up (fallback — inject middleware):
+
+```javascript
+const { BedrockRuntimeClient } = require("@aws-sdk/client-bedrock-runtime");
+
+const bedrockClient = new BedrockRuntimeClient({
+  region: "us-east-1",
+  credentials: {
+    accessKeyId: "PLACEHOLDER",
+    secretAccessKey: "PLACEHOLDER",
+  },
+});
+
+// Override auth header AFTER SigV4 signing
+bedrockClient.middlewareStack.add(
+  (next) => async (args) => {
+    if (args.request && args.request.headers) {
+      args.request.headers["Authorization"] =
+        `Bearer ${process.env.BEDROCK_API_KEY}`;
+      delete args.request.headers["X-Amz-Security-Token"];
+    }
+    return next(args);
+  },
+  {
+    step: "sign",
+    priority: "high",
+    name: "bedrockBearerTokenMiddleware",
+  }
+);
+```
+
+---
+
+## STEP 1 — INSTALL DEPENDENCIES
+
+Run in Replit shell:
+
+```bash
+npm install @aws-sdk/client-bedrock-runtime@^3.785 express socket.io cors concurrently uuid
+npm install --save-dev @types/express @types/cors @types/uuid
+```
+
+---
+
+## STEP 2 — CREATE THE BACKEND SERVER (`nova-server.js`)
+
+Create this file at the **project root** (same level as `package.json`):
+
+```javascript
+// nova-server.js
+const express = require("express");
+const { createServer } = require("http");
+const { Server } = require("socket.io");
+const cors = require("cors");
+const { v4: uuidv4 } = require("uuid");
+
+// ===== BEDROCK AUTH — Bearer Token, NO AWS IAM keys =====
+process.env.AWS_BEARER_TOKEN_BEDROCK = process.env.BEDROCK_API_KEY;
+
+const {
+  BedrockRuntimeClient,
+  InvokeModelWithBidirectionalStreamCommand,
+} = require("@aws-sdk/client-bedrock-runtime");
+
+const MODEL_ID = "amazon.nova-2-sonic-v1:0";
+const REGION = "us-east-1";
+
+// ===== Express + Socket.IO setup =====
+const app = express();
+app.use(cors({ origin: "*" }));
+app.use(express.json({ limit: "10mb" }));
+
+const httpServer = createServer(app);
+const io = new Server(httpServer, {
+  cors: { origin: "*", methods: ["GET", "POST"] },
+  maxHttpBufferSize: 10 * 1024 * 1024, // 10MB for audio
+});
+
+// ===== Health check =====
+app.get("/nova/health", (req, res) => {
+  res.json({
+    status: "ok",
+    model: MODEL_ID,
+    region: REGION,
+    keyConfigured: !!process.env.BEDROCK_API_KEY,
+  });
+});
+
+// ===== Create BedrockRuntimeClient =====
+function createBedrockClient() {
+  const client = new BedrockRuntimeClient({ region: REGION });
+
+  // Middleware: inject bearer token header (fallback if env var isn't picked up)
+  client.middlewareStack.add(
+    (next) => async (args) => {
+      if (args.request && args.request.headers && process.env.BEDROCK_API_KEY) {
+        args.request.headers["Authorization"] =
+          `Bearer ${process.env.BEDROCK_API_KEY}`;
+        delete args.request.headers["X-Amz-Security-Token"];
+      }
+      return next(args);
+    },
+    { step: "sign", priority: "high", name: "bedrockBearerTokenMiddleware" }
+  );
+
+  return client;
+}
+
+// ===== TTS: Text → Audio via Nova Sonic =====
+// Takes bubble text, returns base64 audio (PCM 24kHz)
+async function textToAudio(text, systemPrompt) {
+  const client = createBedrockClient();
+  const promptName = uuidv4();
+  const textContentName = uuidv4();
+  const audioChunks = [];
+
+  // Build the event sequence
+  const events = [
+    // 1. Session start
+    JSON.stringify({
+      event: {
+        sessionStart: {
+          inferenceConfiguration: {
+            maxTokens: 1024,
+            topP: 0.9,
+            temperature: 0.7,
+          },
+        },
+      },
+    }),
+    // 2. Prompt start (request audio output)
+    JSON.stringify({
+      event: {
+        promptStart: {
+          promptName,
+          textOutputConfiguration: { mediaType: "text/plain" },
+          audioOutputConfiguration: {
+            mediaType: "audio/lpcm",
+            sampleRateHertz: 24000,
+            sampleSizeBits: 16,
+            channelCount: 1,
+            voiceId: "matthew",
+            encoding: "base64",
+            audioType: "SPEECH",
+          },
+        },
+      },
+    }),
+    // 3. System prompt (optional, keeps Eden Novel context)
+    JSON.stringify({
+      event: {
+        contentStart: {
+          promptName,
+          contentName: uuidv4(),
+          type: "TEXT",
+          interactive: false,
+          role: "SYSTEM",
+          textInputConfiguration: { mediaType: "text/plain" },
+        },
+      },
+    }),
+    JSON.stringify({
+      event: {
+        textInput: {
+          promptName,
+          contentName: uuidv4(),
+          content:
+            systemPrompt ||
+            "You are a narrator reading story text aloud. Read the text exactly as given, with appropriate emotion and pacing.",
+        },
+      },
+    }),
+    JSON.stringify({
+      event: { contentEnd: { promptName, contentName: uuidv4() } },
+    }),
+    // 4. User text input (the bubble text to read)
+    JSON.stringify({
+      event: {
+        contentStart: {
+          promptName,
+          contentName: textContentName,
+          type: "TEXT",
+          interactive: false,
+          role: "USER",
+          textInputConfiguration: { mediaType: "text/plain" },
+        },
+      },
+    }),
+    JSON.stringify({
+      event: {
+        textInput: {
+          promptName,
+          contentName: textContentName,
+          content: text,
+        },
+      },
+    }),
+    JSON.stringify({
+      event: { contentEnd: { promptName, contentName: textContentName } },
+    }),
+    // 5. Prompt end + session end
+    JSON.stringify({ event: { promptEnd: { promptName } } }),
+    JSON.stringify({ event: { sessionEnd: {} } }),
+  ];
+
+  async function* generateEvents() {
+    for (const eventJson of events) {
+      yield { chunk: { bytes: Buffer.from(eventJson) } };
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  }
+
+  const command = new InvokeModelWithBidirectionalStreamCommand({
+    modelId: MODEL_ID,
+    body: generateEvents(),
+  });
+
+  try {
+    const response = await client.send(command);
+
+    for await (const chunk of response.body) {
+      if (chunk.chunk?.bytes) {
+        const data = JSON.parse(Buffer.from(chunk.chunk.bytes).toString("utf8"));
+        if (data?.event?.audioOutput?.content) {
+          audioChunks.push(data.event.audioOutput.content); // base64 chunks
+        }
+      }
+    }
+  } catch (err) {
+    console.error("[Nova TTS] Error:", err.message);
+    throw err;
+  }
+
+  return audioChunks; // array of base64 PCM chunks
+}
+
+// ===== REST endpoint: POST /nova/tts =====
+// Body: { text: string, speaker: string, isNarrator: boolean }
+// Returns: { audioChunks: string[] }  (base64 PCM 24kHz)
+app.post("/nova/tts", async (req, res) => {
+  const { text, speaker, isNarrator } = req.body;
+  if (!text) return res.status(400).json({ error: "text is required" });
+
+  try {
+    const systemPrompt = isNarrator
+      ? "You are a story narrator. Read the following narrative text with a calm, dramatic tone."
+      : `You are voice acting the character "${speaker || "a character"}". Read their dialogue naturally.`;
+
+    const audioChunks = await textToAudio(text.slice(0, 1000), systemPrompt);
+    res.json({ audioChunks });
+  } catch (err) {
+    console.error("[Nova TTS] Request failed:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ===== Socket.IO: Story Generation via Nova Sonic =====
+// When Nova is selected as the story AI, we stream text output from Nova Sonic
+io.on("connection", (socket) => {
+  console.log("[Nova] Client connected:", socket.id);
+
+  // Generate story scene using Nova Sonic text-in/text+audio-out
+  socket.on(
+    "nova:generate",
+    async ({ systemPrompt, userPrompt, sessionId }) => {
+      const client = createBedrockClient();
+      const promptName = uuidv4();
+      const systemContentName = uuidv4();
+      const userContentName = uuidv4();
+      let fullText = "";
+
+      const events = [
+        JSON.stringify({
+          event: {
+            sessionStart: {
+              inferenceConfiguration: {
+                maxTokens: 2000,
+                topP: 0.9,
+                temperature: 0.7,
+              },
+            },
+          },
+        }),
+        JSON.stringify({
+          event: {
+            promptStart: {
+              promptName,
+              textOutputConfiguration: { mediaType: "text/plain" },
+              audioOutputConfiguration: {
+                mediaType: "audio/lpcm",
+                sampleRateHertz: 24000,
+                sampleSizeBits: 16,
+                channelCount: 1,
+                voiceId: "matthew",
+                encoding: "base64",
+                audioType: "SPEECH",
+              },
+            },
+          },
+        }),
+        // System prompt
+        JSON.stringify({
+          event: {
+            contentStart: {
+              promptName,
+              contentName: systemContentName,
+              type: "TEXT",
+              interactive: false,
+              role: "SYSTEM",
+              textInputConfiguration: { mediaType: "text/plain" },
+            },
+          },
+        }),
+        JSON.stringify({
+          event: {
+            textInput: {
+              promptName,
+              contentName: systemContentName,
+              content: systemPrompt,
+            },
+          },
+        }),
+        JSON.stringify({
+          event: { contentEnd: { promptName, contentName: systemContentName } },
+        }),
+        // User prompt
+        JSON.stringify({
+          event: {
+            contentStart: {
+              promptName,
+              contentName: userContentName,
+              type: "TEXT",
+              interactive: false,
+              role: "USER",
+              textInputConfiguration: { mediaType: "text/plain" },
+            },
+          },
+        }),
+        JSON.stringify({
+          event: {
+            textInput: {
+              promptName,
+              contentName: userContentName,
+              content: userPrompt,
+            },
+          },
+        }),
+        JSON.stringify({
+          event: { contentEnd: { promptName, contentName: userContentName } },
+        }),
+        JSON.stringify({ event: { promptEnd: { promptName } } }),
+        JSON.stringify({ event: { sessionEnd: {} } }),
+      ];
+
+      async function* generateEvents() {
+        for (const eventJson of events) {
+          yield { chunk: { bytes: Buffer.from(eventJson) } };
+          await new Promise((r) => setTimeout(r, 20));
+        }
+      }
+
+      const command = new InvokeModelWithBidirectionalStreamCommand({
+        modelId: MODEL_ID,
+        body: generateEvents(),
+      });
+
+      try {
+        const response = await client.send(command);
+
+        for await (const chunk of response.body) {
+          if (chunk.chunk?.bytes) {
+            const data = JSON.parse(
+              Buffer.from(chunk.chunk.bytes).toString("utf8")
+            );
+
+            if (data?.event?.textOutput?.content) {
+              const token = data.event.textOutput.content;
+              fullText += token;
+              socket.emit("nova:token", { token, sessionId });
+            }
+
+            if (data?.event?.audioOutput?.content) {
+              socket.emit("nova:audio", {
+                audioBase64: data.event.audioOutput.content,
+                sessionId,
+              });
+            }
+          }
+        }
+
+        socket.emit("nova:done", { fullText, sessionId });
+      } catch (err) {
+        console.error("[Nova Generate] Error:", err);
+        socket.emit("nova:error", { error: err.message, sessionId });
+      }
+    }
+  );
+
+  socket.on("disconnect", () => {
+    console.log("[Nova] Client disconnected:", socket.id);
+  });
+});
+
+// ===== Start server =====
+const PORT = process.env.NOVA_SERVER_PORT || 3001;
+httpServer.listen(PORT, () => {
+  console.log(`[Nova Server] Running on port ${PORT}`);
+  console.log(`[Nova Server] Model: ${MODEL_ID} | Region: ${REGION}`);
+  console.log(
+    `[Nova Server] API Key configured: ${!!process.env.BEDROCK_API_KEY}`
+  );
+});
+```
+
+---
+
+## STEP 3 — UPDATE `package.json`
+
+Add/update these scripts to run both the Nova backend and Vite frontend:
+
+```json
+{
+  "scripts": {
+    "dev": "concurrently \"node nova-server.js\" \"vite --port 5173\"",
+    "nova-server": "node nova-server.js",
+    "build": "vite build",
+    "start": "node nova-server.js"
+  }
+}
+```
+
+---
+
+## STEP 4 — UPDATE `vite.config.ts`
+
+Add a proxy so the frontend can call `/nova/*` and it routes to the Nova backend:
+
+```typescript
+// vite.config.ts
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+
+export default defineConfig({
+  plugins: [react()],
+  server: {
+    proxy: {
+      "/nova": {
+        target: "http://localhost:3001",
+        changeOrigin: true,
+        ws: true, // Enable WebSocket proxy for Socket.IO
+      },
+    },
+  },
+});
+```
+
+---
+
+## STEP 5 — CREATE `src/services/novaSonicService.ts`
+
+Create this new service file for the frontend to talk to the Nova backend:
+
+```typescript
+// src/services/novaSonicService.ts
+import { io, Socket } from "socket.io-client";
+
+const NOVA_SERVER_URL = "/nova"; // proxied via Vite
+const NOVA_TTS_ENDPOINT = "/nova/tts";
+
+class NovaSonicService {
+  private socket: Socket | null = null;
+  private isConnected = false;
+  private audioContext: AudioContext | null = null;
+  private isSpeaking = false;
+  private isPaused = false;
+  private audioQueue: AudioBuffer[] = [];
+  private currentSource: AudioBufferSourceNode | null = null;
+  private alreadySpoken = new Set<string>(); // dedupe tracker
+
+  connect() {
+    if (this.socket?.connected) return;
+    this.socket = io(window.location.origin, { path: "/nova/socket.io" });
+    this.socket.on("connect", () => {
+      this.isConnected = true;
+      console.log("[Nova] Connected to Nova Sonic backend");
+    });
+    this.socket.on("disconnect", () => {
+      this.isConnected = false;
+    });
+  }
+
+  disconnect() {
+    this.socket?.disconnect();
+    this.socket = null;
+    this.isConnected = false;
+  }
+
+  getSocket(): Socket | null {
+    return this.socket;
+  }
+
+  // ===== TTS: Read a bubble aloud =====
+  async speakBubble(
+    bubbleId: string,
+    text: string,
+    speaker: string | undefined,
+    isNarrator: boolean
+  ): Promise<void> {
+    // Deduplicate: never read the same bubble twice
+    if (this.alreadySpoken.has(bubbleId)) return;
+    this.alreadySpoken.add(bubbleId);
+
+    if (this.isPaused) return;
+
+    try {
+      const response = await fetch(NOVA_TTS_ENDPOINT, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: text.slice(0, 800), speaker, isNarrator }),
+      });
+
+      if (!response.ok) {
+        const err = await response.json();
+        console.error("[Nova TTS] Error:", err);
+        return;
+      }
+
+      const { audioChunks } = await response.json();
+      if (!audioChunks?.length) return;
+
+      // Decode and queue audio
+      if (!this.audioContext) {
+        this.audioContext = new AudioContext({ sampleRate: 24000 });
+      }
+
+      for (const chunk of audioChunks) {
+        if (this.isPaused) break;
+        const pcmBytes = Uint8Array.from(atob(chunk), (c) => c.charCodeAt(0));
+        const audioBuffer = this.pcmToAudioBuffer(pcmBytes);
+        this.audioQueue.push(audioBuffer);
+      }
+
+      if (!this.isSpeaking) {
+        this.playQueue();
+      }
+    } catch (err) {
+      console.error("[Nova TTS] Fetch error:", err);
+    }
+  }
+
+  // Convert raw PCM Int16 bytes → WebAudio AudioBuffer
+  private pcmToAudioBuffer(pcmBytes: Uint8Array): AudioBuffer {
+    const sampleRate = 24000;
+    const numSamples = pcmBytes.byteLength / 2;
+    const audioBuffer = this.audioContext!.createBuffer(
+      1,
+      numSamples,
+      sampleRate
+    );
+    const channelData = audioBuffer.getChannelData(0);
+    const dataView = new DataView(pcmBytes.buffer);
+    for (let i = 0; i < numSamples; i++) {
+      channelData[i] = dataView.getInt16(i * 2, true) / 32768.0;
+    }
+    return audioBuffer;
+  }
+
+  private playQueue() {
+    if (!this.audioQueue.length || this.isPaused) {
+      this.isSpeaking = false;
+      return;
+    }
+
+    this.isSpeaking = true;
+    const buffer = this.audioQueue.shift()!;
+    const source = this.audioContext!.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.audioContext!.destination);
+    this.currentSource = source;
+
+    source.onended = () => {
+      this.currentSource = null;
+      this.playQueue();
+    };
+
+    source.start(0);
+  }
+
+  stop() {
+    this.isPaused = true;
+    this.currentSource?.stop();
+    this.currentSource = null;
+    this.audioQueue = [];
+    this.isSpeaking = false;
+  }
+
+  resume() {
+    this.isPaused = false;
+    if (!this.isSpeaking && this.audioQueue.length) {
+      this.playQueue();
+    }
+  }
+
+  clearDedupe() {
+    this.alreadySpoken.clear();
+  }
+
+  get speaking() {
+    return this.isSpeaking;
+  }
+
+  get paused() {
+    return this.isPaused;
+  }
+}
+
+export const novaSonicService = new NovaSonicService();
+```
+
+---
+
+## STEP 6 — ADD NOVA TO PROVIDER SELECTION
+
+### 6a. `src/context/ModelContext.tsx`
+
+Add `'nova'` to the provider type union:
+
+```typescript
+// Find the provider type definition and add 'nova':
+export type AIProvider =
+  | "huggingface"
+  | "grok"
+  | "gemini"
+  | "openai"
+  | "claude"
+  | "deepseek"
+  | "nova"; // ← ADD THIS
+```
+
+### 6b. `src/services/modelService.ts`
+
+Add Nova to the provider detection logic and guard to ensure each provider uses ITS OWN API:
+
+```typescript
+// Add to provider configuration:
+case "nova": {
+  // Nova Sonic routes through the nova-server.js backend via Socket.IO
+  // Text generation is handled by novaSonicService (WebSocket stream)
+  // This provider is primarily S2S — text output extracted from Nova Sonic
+  // Fallback: use the Nova backend's /nova/generate REST endpoint
+  const novaRes = await fetch("/nova/generate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ systemPrompt, userPrompt }),
+  });
+  // Stream the response tokens
+  // (see nova-server.js REST /nova/generate endpoint below)
+  break;
+}
+```
+
+Also add to `isProviderReady()`:
+
+```typescript
+case "nova":
+  return !!localStorage.getItem("bedrock_api_key");
+```
+
+And to `isLargeContextProvider()`:
+
+```typescript
+const isLargeContextProvider = () => {
+  const p = modelService.getProvider();
+  return (
+    p === "grok" ||
+    p === "gemini" ||
+    p === "openai" ||
+    p === "claude" ||
+    p === "nova" // ← ADD
+  );
+};
+```
+
+### 6c. `src/screens/ProviderSelectionScreen.tsx`
+
+Add Nova as a selectable provider card. Add to the providers array:
+
+```typescript
+{
+  id: "nova",
+  name: "Nova by Amazon API",
+  description:
+    "Amazon Nova 2 Sonic — Speech-to-speech, real-time TTS, and story generation via Amazon Bedrock. Reads NPC and MC dialogue aloud.",
+  icon: "🔊",           // or use an SVG icon
+  badge: "TTS + AI",
+  color: "from-orange-600 to-amber-500",
+}
+```
+
+### 6d. `src/screens/ApiKeySetupScreen.tsx`
+
+Add a case for Nova so it prompts for the Bedrock API key:
+
+```typescript
+// In the key setup logic:
+case "nova":
+  return {
+    label: "Amazon Bedrock API Key",
+    placeholder: "ABSKQmVkcm9ja...",
+    helpText:
+      "Get your long-term API key from Amazon Bedrock Console → API keys. It starts with ABSK.",
+    storageKey: "bedrock_api_key",
+    envVarHint: "Also set BEDROCK_API_KEY in Replit Secrets (for the backend server).",
+  };
+```
+
+On key save, store in localStorage AND send to the backend so the server can update `AWS_BEARER_TOKEN_BEDROCK`:
+
+```typescript
+// After saving to localStorage:
+if (provider === "nova") {
+  // Notify the backend to update its bearer token env var
+  await fetch("/nova/set-key", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ key: apiKey }),
+  });
+}
+```
+
+Add this endpoint to `nova-server.js`:
+
+```javascript
+// POST /nova/set-key — update bearer token at runtime (dev convenience)
+app.post("/nova/set-key", (req, res) => {
+  const { key } = req.body;
+  if (key && key.startsWith("ABSK")) {
+    process.env.AWS_BEARER_TOKEN_BEDROCK = key;
+    process.env.BEDROCK_API_KEY = key;
+    console.log("[Nova] API key updated at runtime");
+    res.json({ ok: true });
+  } else {
+    res.status(400).json({ error: "Invalid key format" });
+  }
+});
+```
+
+---
+
+## STEP 7 — ADD A REST ENDPOINT FOR STREAMING TEXT IN `nova-server.js`
+
+Add this endpoint to `nova-server.js` so `modelService.ts` can call it with SSE streaming (compatible with how other providers work):
+
+```javascript
+// POST /nova/generate — SSE stream for story generation
+app.post("/nova/generate", async (req, res) => {
+  const { systemPrompt, userPrompt } = req.body;
+
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+  res.flushHeaders();
+
+  const client = createBedrockClient();
+  const promptName = uuidv4();
+  const sysContentName = uuidv4();
+  const userContentName = uuidv4();
+
+  const events = [
+    JSON.stringify({
+      event: {
+        sessionStart: {
+          inferenceConfiguration: { maxTokens: 2000, topP: 0.9, temperature: 0.7 },
+        },
+      },
+    }),
+    JSON.stringify({
+      event: {
+        promptStart: {
+          promptName,
+          textOutputConfiguration: { mediaType: "text/plain" },
+          // No audioOutputConfiguration here — text-only for story gen
+        },
+      },
+    }),
+    // System prompt
+    JSON.stringify({
+      event: {
+        contentStart: {
+          promptName,
+          contentName: sysContentName,
+          type: "TEXT",
+          interactive: false,
+          role: "SYSTEM",
+          textInputConfiguration: { mediaType: "text/plain" },
+        },
+      },
+    }),
+    JSON.stringify({
+      event: {
+        textInput: { promptName, contentName: sysContentName, content: systemPrompt },
+      },
+    }),
+    JSON.stringify({ event: { contentEnd: { promptName, contentName: sysContentName } } }),
+    // User prompt
+    JSON.stringify({
+      event: {
+        contentStart: {
+          promptName,
+          contentName: userContentName,
+          type: "TEXT",
+          interactive: false,
+          role: "USER",
+          textInputConfiguration: { mediaType: "text/plain" },
+        },
+      },
+    }),
+    JSON.stringify({
+      event: {
+        textInput: { promptName, contentName: userContentName, content: userPrompt },
+      },
+    }),
+    JSON.stringify({ event: { contentEnd: { promptName, contentName: userContentName } } }),
+    JSON.stringify({ event: { promptEnd: { promptName } } }),
+    JSON.stringify({ event: { sessionEnd: {} } }),
+  ];
+
+  async function* makeEvents() {
+    for (const e of events) {
+      yield { chunk: { bytes: Buffer.from(e) } };
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  }
+
+  try {
+    const command = new InvokeModelWithBidirectionalStreamCommand({
+      modelId: MODEL_ID,
+      body: makeEvents(),
+    });
+    const response = await client.send(command);
+
+    for await (const chunk of response.body) {
+      if (chunk.chunk?.bytes) {
+        const data = JSON.parse(Buffer.from(chunk.chunk.bytes).toString("utf8"));
+        if (data?.event?.textOutput?.content) {
+          // Emit as SSE — compatible with modelService.ts's _readSSEStream()
+          res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: data.event.textOutput.content } }] })}\n\n`);
+        }
+      }
+    }
+
+    res.write("data: [DONE]\n\n");
+    res.end();
+  } catch (err) {
+    console.error("[Nova Generate SSE] Error:", err);
+    res.write(`data: ${JSON.stringify({ error: err.message })}\n\n`);
+    res.end();
+  }
+});
+```
+
+Then in `src/services/modelService.ts`, add Nova's stream provider pointing to this endpoint:
+
+```typescript
+// In generateStream() or the switch block:
+case "nova": {
+  const resp = await fetch("/nova/generate", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ systemPrompt, userPrompt }),
+  });
+  // Use the existing _readSSEStream() — it already handles this format
+  yield* this._readSSEStream(resp);
+  break;
+}
+```
+
+---
+
+## STEP 8 — TTS INTEGRATION IN `StoryScreen.tsx`
+
+When **any new bubble is added** and the provider is Nova, automatically call `novaSonicService.speakBubble()`:
+
+```typescript
+// In StoryScreen.tsx, import the service:
+import { novaSonicService } from "../services/novaSonicService";
+
+// Connect on mount when Nova is selected:
+useEffect(() => {
+  if (provider === "nova") {
+    novaSonicService.connect();
+  }
+  return () => {
+    if (provider === "nova") novaSonicService.disconnect();
+  };
+}, [provider]);
+
+// Watch for new bubbles and speak them:
+useEffect(() => {
+  if (provider !== "nova") return;
+  if (!bubbles.length) return;
+
+  const latestBubble = bubbles[bubbles.length - 1];
+  if (latestBubble.isTyping || latestBubble.isStreaming) return;
+
+  const text = latestBubble.content?.trim();
+  if (!text) return;
+
+  novaSonicService.speakBubble(
+    latestBubble.id,
+    text,
+    latestBubble.speaker,
+    !!latestBubble.isNarrator
+  );
+}, [bubbles, provider]);
+```
+
+---
+
+## STEP 9 — ADD STOP / RESUME BUTTON IN `StoryScreen.tsx`
+
+Place this button at the **top-center of the chat area**, visible only when Nova is selected:
+
+```tsx
+// In StoryScreen.tsx JSX (add above or at the top of the chat scroll area):
+{provider === "nova" && (
+  <div className="flex justify-center items-center gap-3 py-2 border-b border-white/10">
+    <button
+      onClick={() => {
+        if (novaSonicService.paused) {
+          novaSonicService.resume();
+          setTtsPaused(false);
+        } else {
+          novaSonicService.stop();
+          setTtsPaused(true);
+        }
+      }}
+      className="flex items-center gap-2 px-4 py-1.5 rounded-full text-sm font-medium
+                 bg-white/10 hover:bg-white/20 transition-colors border border-white/20"
+    >
+      {ttsPaused ? (
+        <>▶ Resume Reading</>
+      ) : (
+        <>⏸ Stop Reading</>
+      )}
+    </button>
+  </div>
+)}
+```
+
+Add the local state in `StoryScreen.tsx`:
+
+```typescript
+const [ttsPaused, setTtsPaused] = useState(false);
+```
+
+Reset `ttsPaused` and clear dedupe when a new novel loads:
+
+```typescript
+useEffect(() => {
+  setTtsPaused(false);
+  novaSonicService.clearDedupe();
+}, [novelId]);
+```
+
+---
+
+## STEP 10 — REPLIT SECRETS TO SET
+
+In Replit → Tools → Secrets, add:
+
+| Key | Value |
+|-----|-------|
+| `BEDROCK_API_KEY` | `ABSKQmVkcm9ja0FQSUtleS...` (your full key) |
+| `NOVA_SERVER_PORT` | `3001` |
+
+Do **NOT** add `AWS_ACCESS_KEY_ID` or `AWS_SECRET_ACCESS_KEY` — those are not needed.
+
+---
+
+## STEP 11 — TEST THE NOVA API IS WORKING
+
+After starting the dev server (`npm run dev`), verify in this order:
+
+### Test 1 — Health check
+```
+GET http://localhost:3001/nova/health
+Expected: { "status": "ok", "keyConfigured": true }
+```
+
+### Test 2 — TTS via REST
+```bash
+curl -X POST http://localhost:3001/nova/tts \
+  -H "Content-Type: application/json" \
+  -d '{"text": "Hello, I am Nova Sonic. This is a test.", "isNarrator": true}'
+# Expected: { "audioChunks": ["<base64>", ...] }
+```
+
+### Test 3 — Story generation SSE
+```bash
+curl -X POST http://localhost:3001/nova/generate \
+  -H "Content-Type: application/json" \
+  -d '{"systemPrompt": "You are a narrator.", "userPrompt": "Describe a rainy night."}'
+# Expected: SSE stream of data: {"choices":[{"delta":{"content":"..."}}]}
+```
+
+### Test 4 — In-app test
+1. Launch Eden Novel in the browser
+2. Go to Provider Selection → select "Nova by Amazon API"
+3. Enter your Bedrock API key when prompted
+4. Create a new novel with any genre
+5. Play through the first scene
+6. **Verify**: NPC bubbles and narrator text are read aloud
+7. **Verify**: MC bubble is also read aloud when a choice is made
+8. **Verify**: Stop button pauses audio
+9. **Verify**: Resume button continues from queue
+
+---
+
+## STEP 12 — UPDATE DOCS
+
+### Update `/docs/how.md` (or `src/docs/how.md`)
+
+In Section 1 (Project Overview), under "AI providers supported:", add:
+
+```
+- Nova by Amazon (Amazon Nova 2 Sonic `amazon.nova-2-sonic-v1:0` via `nova-server.js` backend, speech-to-speech + TTS)
+```
+
+In Section 6 (Service Layer), under `modelService.ts` provider table, add:
+
+```
+| Nova | amazon.nova-2-sonic-v1:0 | /nova/generate (local backend) | Bearer Bedrock API key |
+```
+
+Add a new section documenting the Nova backend:
+
+```markdown
+### `nova-server.js` — Nova Sonic Backend (NEW)
+
+Root-level Express + Socket.IO server that handles Amazon Nova 2 Sonic's
+bidirectional streaming protocol. Runs on port 3001 (configurable via NOVA_SERVER_PORT).
+
+**Auth:** Uses `BEDROCK_API_KEY` from Replit Secrets, passed as
+`Authorization: Bearer <key>` — no AWS IAM credentials required.
+
+**Endpoints:**
+- `GET  /nova/health` — health check, confirms key is configured
+- `POST /nova/tts` — converts bubble text to PCM audio (base64)
+- `POST /nova/generate` — SSE stream for story scene generation
+- `POST /nova/set-key` — runtime bearer token update
+
+**TTS flow:** StoryScreen detects new bubbles → calls `novaSonicService.speakBubble()`
+→ fetches `/nova/tts` → decodes PCM → plays via WebAudio API. Deduplication via
+`Set<bubbleId>` prevents re-reading. Stop/Resume button at chat top-center controls playback.
+```
+
+In Section 6, under `modelService.ts`, update the large-context detection:
+
+```
+Nova is added to the isLargeContextProvider() list (uses full story context like Grok/Claude).
+```
+
+### Update `README.md`
+
+In "The Dual AI Provider System" section, add Nova after DeepSeek:
+
+```markdown
+### Nova by Amazon API (Nova 2 Sonic)
+Amazon Nova 2 Sonic (`amazon.nova-2-sonic-v1:0`) is a speech-to-speech model accessed
+via a dedicated Node.js backend (`nova-server.js`). When selected, Eden Novel reads every
+chat bubble — NPC dialogue, MC actions, and narrator prose — aloud using Nova Sonic's
+real-time voice synthesis. Authentication uses a Bedrock API key (bearer token) — no AWS
+IAM credentials required. A Stop/Resume button appears at the top-center of the chat when
+Nova is active.
+```
+
+Also update the tech stack line at the bottom:
+
+```
+*Powered by HuggingFace open-source models, Grok by xAI, Gemini, OpenAI, Claude, DeepSeek,
+or Amazon Nova 2 Sonic (with real-time TTS). Runs entirely in your browser.*
+```
+
+---
+
+## IMPORTANT NOTES FOR THE AGENT
+
+1. **Provider isolation**: When Nova is selected, `modelService.ts` must route ALL generation calls to `/nova/generate` — not to any other provider's endpoint. The check `modelService.getProvider() === 'nova'` must gate every generation path.
+
+2. **No AWS IAM keys**: The backend server uses ONLY `process.env.BEDROCK_API_KEY` set as `process.env.AWS_BEARER_TOKEN_BEDROCK`. Never set `AWS_ACCESS_KEY_ID` or `AWS_SECRET_ACCESS_KEY` anywhere.
+
+3. **Deduplication**: `novaSonicService` uses a `Set<string>` keyed on `bubbleId` to ensure each bubble is never read more than once. Clear this set when a new novel is loaded.
+
+4. **No delay**: After a bubble finishes animating in, immediately queue its TTS. Don't wait for user interaction.
+
+5. **Audio format**: Nova Sonic outputs raw PCM Int16 at 24kHz mono. The `pcmToAudioBuffer()` method converts this to a WebAudio `AudioBuffer`. Do not try to play it as MP3.
+
+6. **Socket.IO path**: The Vite proxy maps `/nova` → `localhost:3001`. Socket.IO must be configured with `path: "/nova/socket.io"` on both client and server.
+
+7. **Model ID**: `amazon.nova-2-sonic-v1:0` (Nova 2 Sonic, not the original Nova Sonic v1).
+
+8. **Region**: `us-east-1` (Nova 2 Sonic is available in us-east-1, us-west-2, ap-northeast-1).
+
+
+
+
+and finally create a .env file, all api of  models will use here like:
+nova_api = 
+grok api =
+and all
+
+because later i will package it into apk.
+
+
+so if in the main menu add an option "check the env file" button, this checks if an api is there, if no then prompt a textbox to store it temporarily then let the user enter and execute the ai on what they selected
